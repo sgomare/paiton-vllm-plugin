@@ -270,6 +270,7 @@ export function MonitorScreen() {
         <StatCard label="Avg decode" value={monitor.totals.avgTps !== null ? String(monitor.totals.avgTps) : '—'} unit="tok/s" />
         <StatCard label="Avg first token" value={monitor.totals.avgTtftMs !== null ? String(monitor.totals.avgTtftMs) : '—'} unit="ms" />
         {monitor.totals.promptReusePct !== null ? <StatCard label="Prompt reused" value={`${monitor.totals.promptReusePct.toFixed(1)}%`} /> : null}
+        {monitor.totals.specAcceptPct !== null ? <StatCard label="Draft accepted" value={`${monitor.totals.specAcceptPct.toFixed(1)}%`} /> : null}
       </div>
 
       <div className="section-head">

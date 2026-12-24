@@ -171,6 +171,7 @@ export interface MonitorTotals {
   avgTps: number | null;
   avgTtftMs: number | null;
   promptReusePct: number | null;
+  specAcceptPct: number | null;
 }
 
 export interface MonitorSnapshot {

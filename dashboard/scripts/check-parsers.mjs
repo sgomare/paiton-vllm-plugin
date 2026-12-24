@@ -1,5 +1,7 @@
-/** Quick parser check against the documented amd-smi and /proc sample outputs. */
-import { parseAmdSmiMonitor, parseAmdSmiStatic, counterRates } from '../server/monitor.mjs';
+/** Quick parser check against the documented amd-smi and /proc sample outputs,
+ *  plus a real trimmed /metrics dump from the inference host. */
+import { readFileSync } from 'node:fs';
+import { parseAmdSmiMonitor, parseAmdSmiStatic, counterRates, parsePrometheus, pickServerMetrics } from '../server/monitor.mjs';
 import { parseProcStatCpu, cpuLoadPct, parseLinuxDiskCounters, diskRateMbs, pcieGenFromGts } from '../server/hardware.mjs';
 
 // From the amd-smi docs: APU layout — the last column is GTT_USAGE with a used/total pair.
@@ -66,6 +68,16 @@ const rates = counterRates({ at: 0, prompt: 1000, generation: 500 }, { at: 2000,
 const restart = counterRates({ at: 0, prompt: 1000, generation: 500 }, { at: 2000, prompt: 10, generation: 20 });
 console.log('token rates:', rates, restart);
 
+// The real host dump: KV cache gauge under the new name, decoy _created/histogram/
+// per-position metrics present, spec-decode counters on.
+const metricsText = readFileSync(new URL('./fixtures/vllm-metrics-sample.txt', import.meta.url), 'utf8');
+const values = parsePrometheus(metricsText);
+const picked = pickServerMetrics(values);
+console.log('vllm metrics pick:', JSON.stringify(picked));
+
+// Same-named series across engine labels sum up (data-parallel engines aggregate).
+const multiEngine = parsePrometheus('vllm:num_requests_running{engine="0"} 3\nvllm:num_requests_running{engine="1"} 4');
+
 const ok =
   apu.length === 2 && apu[0].powerW === 49 && apu[0].tempC === 27 && apu[0].utilizationPct === 2
   && apu[0].vramUsedGb === 0 && Math.abs(apu[0].vramTotalGb - 376.7) < 0.001 && apu[0].name === null
@@ -81,6 +93,10 @@ const ok =
   && rate.readMbs === Math.round((678 * 512) / 1024 ** 2 * 10) / 10
   && pcieGenFromGts('16.0 GT/s PCIe') === 4 && pcieGenFromGts('8 GT/s') === 3 && pcieGenFromGts('N/A') === null
   && rates.decodeTps === 100 && rates.prefillTps === 1000
-  && restart.decodeTps === null && restart.prefillTps === null;
+  && restart.decodeTps === null && restart.prefillTps === null
+  && picked.prompt === 408673564 && picked.generation === 4380920
+  && picked.cachePct === 0 && picked.hits === 0 && picked.queries === 0
+  && picked.draft === 11462507 && picked.accepted === 2745254
+  && multiEngine['vllm:num_requests_running'] === 7;
 console.log(ok ? 'PARSERS OK' : 'PARSERS FAILED');
 process.exit(ok ? 0 : 1);

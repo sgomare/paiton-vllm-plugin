@@ -2,7 +2,8 @@
  * The monitor: one snapshot per second, pushed as a replaceable SSE event (Strata's pattern).
  * Numbers come from three sources, merged with "the server's own numbers win":
  *  1. the vLLM server: GET /health and GET /metrics (Prometheus text)
- *  2. the host: rocm-smi for GPU sensors (best effort; null when the tool is missing)
+ *  2. the host: rocm-smi or amd-smi for GPU sensors, /proc for CPU/disk/RAM
+ *     (best effort; null when the tool is missing)
  *  3. chat turns recorded by the proxy (tokens, TTFT, tok/s)
  */
 import { run } from './util.mjs';
@@ -13,27 +14,48 @@ const HISTORY_MAX = 60;
 const REQUESTS_MAX = 60;
 const HARDWARE_MS = 5000;
 
-function parsePrometheus(text) {
+export function parsePrometheus(text) {
   const values = {};
   for (const line of text.split('\n')) {
     if (!line || line.startsWith('#')) continue;
     const match = /^(vllm:[a-z_]+)(?:\{[^}]*\})?\s+([-\d.eE+]+)/.exec(line);
-    if (match) values[match[1]] = Number(match[2]);
+    if (!match) continue;
+    // The same metric can appear once per engine label; totals sum across engines.
+    const value = Number(match[2]);
+    values[match[1]] = (values[match[1]] ?? 0) + value;
   }
   return values;
 }
 
 /**
  * The first metric value whose name matches one of the patterns. vLLM has renamed its
- * token counters across releases, so each lookup accepts several spellings.
+ * metrics across releases, so each lookup accepts several spellings.
  */
-function pickMetric(values, ...patterns) {
+export function pickMetric(values, ...patterns) {
   for (const pattern of patterns) {
     for (const [name, value] of Object.entries(values)) {
       if (pattern.test(name)) return value;
     }
   }
   return null;
+}
+
+/**
+ * The canonical metric lookups for one /metrics dump. Exact *_total names first (the
+ * dumps also carry _created gauges and histogram buckets/sums with similar names),
+ * with anchored legacy fallbacks for older vLLM releases.
+ */
+export function pickServerMetrics(values) {
+  return {
+    prompt: pickMetric(values, /prompt_tokens_total/, /^vllm:prompt_tokens$/),
+    generation: pickMetric(values, /generation_tokens_total/, /^vllm:generation_tokens$/, /completion_tokens_total/),
+    hits: pickMetric(values, /^vllm:prefix_cache_hits_total$/, /^vllm:gpu_prefix_cache_hits_total$/),
+    queries: pickMetric(values, /^vllm:prefix_cache_queries_total$/, /^vllm:gpu_prefix_cache_queries_total$/),
+    draft: pickMetric(values, /spec_decode_num_draft_tokens_total/),
+    accepted: pickMetric(values, /spec_decode_num_accepted_tokens_total/),
+    // Recent vLLM renamed the KV-cache gauge from gpu_cache_usage_perc to kv_cache_usage_perc.
+    cachePct: pickMetric(values, /^vllm:gpu_cache_usage_perc$/, /^vllm:kv_cache_usage_perc$/),
+  };
 }
 
 /**
@@ -307,21 +329,21 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
   // Server-side throughput: vLLM exposes cumulative token counters on /metrics, so
   // differencing them between snapshots gives decode and prefill rates no matter who
   // calls the API — the chat-turn totals below only see turns the dashboard proxied.
-  const rateState = new Map(); // serverId -> { at, prompt, generation, hits, queries }
+  const rateState = new Map(); // serverId -> { at, prompt, generation, hits, queries, draft, accepted }
   const reuse = { hits: 0, queries: 0 };
+  const spec = { draft: 0, accepted: 0 };
 
   function serverSpeed(serverId, metrics) {
     const at = Date.now();
-    const prompt = pickMetric(metrics, /prompt_tokens/);
-    const generation = pickMetric(metrics, /generation_tokens/, /completion_tokens/);
-    const hits = pickMetric(metrics, /prefix_cache_hits/);
-    const queries = pickMetric(metrics, /prefix_cache_queries/);
+    const { prompt, generation, hits, queries, draft, accepted } = pickServerMetrics(metrics);
     const prev = rateState.get(serverId);
-    const next = { at, prompt, generation, hits, queries };
+    const next = { at, prompt, generation, hits, queries, draft, accepted };
     rateState.set(serverId, next);
     // Counters restart with the server: a negative delta means a restart, not traffic.
     if (hits !== null && prev && prev.hits !== null && hits >= prev.hits) reuse.hits += hits - prev.hits;
     if (queries !== null && prev && prev.queries !== null && queries >= prev.queries) reuse.queries += queries - prev.queries;
+    if (draft !== null && prev && prev.draft !== null && draft >= prev.draft) spec.draft += draft - prev.draft;
+    if (accepted !== null && prev && prev.accepted !== null && accepted >= prev.accepted) spec.accepted += accepted - prev.accepted;
     return counterRates(prev, next);
   }
 
@@ -354,6 +376,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
       const metrics = server.state === 'running' ? await probeServerMetrics(server, apiKey) : null;
       if (!metrics) rateState.delete(server.id); // no counters right now: drop stale rates
       const speed = metrics ? serverSpeed(server.id, metrics) : { decodeTps: null, prefillTps: null };
+      const cachePct = metrics ? pickServerMetrics(metrics).cachePct : null;
       projections.push({
         id: server.id,
         name: server.name,
@@ -369,9 +392,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         phase: (activeByServer.get(server.id) ?? 0) > 0 ? 'generating' : server.state === 'running' ? 'idle' : 'starting',
         running: metrics?.['vllm:num_requests_running'] ?? null,
         waiting: metrics?.['vllm:num_requests_waiting'] ?? null,
-        kvCachePct: metrics?.['vllm:gpu_cache_usage_perc'] !== undefined
-          ? Math.round((metrics['vllm:gpu_cache_usage_perc'] ?? 0) * 1000) / 10
-          : null,
+        kvCachePct: cachePct !== null ? Math.round(cachePct * 1000) / 10 : null,
         decodeTps: speed.decodeTps,
         prefillTps: speed.prefillTps,
         error: server.error,
@@ -405,6 +426,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         avgTps: totals.requests > 0 ? Number((totals.tokensOut / Math.max(1, requests.reduce((sum, entry) => sum + (entry.durationMs ?? 0) / 1000, 0))).toFixed(1)) : null,
         avgTtftMs: totals.ttftCount > 0 ? Math.round(totals.ttftMs / totals.ttftCount) : null,
         promptReusePct: reuse.queries > 0 ? Math.round((reuse.hits / reuse.queries) * 1000) / 10 : null,
+        specAcceptPct: spec.draft > 0 ? Math.round((spec.accepted / spec.draft) * 1000) / 10 : null,
       },
       requests,
       history,

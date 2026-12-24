@@ -6,8 +6,8 @@ import http from 'node:http';
 import { createMonitor } from '../server/monitor.mjs';
 
 const samples = [
-  { prompt: 1000, generation: 500, hits: 90, queries: 100 },
-  { prompt: 1500, generation: 600, hits: 95, queries: 110 },
+  { prompt: 1000, generation: 500, hits: 90, queries: 100, draft: 1000, accepted: 400 },
+  { prompt: 1500, generation: 600, hits: 95, queries: 110, draft: 1500, accepted: 700 },
 ];
 let index = 0;
 const fake = http.createServer((req, res) => {
@@ -21,6 +21,8 @@ const fake = http.createServer((req, res) => {
     `vllm:generation_tokens_total ${sample.generation}`,
     `vllm:gpu_prefix_cache_hits_total ${sample.hits}`,
     `vllm:gpu_prefix_cache_queries_total ${sample.queries}`,
+    `vllm:spec_decode_num_draft_tokens_total ${sample.draft}`,
+    `vllm:spec_decode_num_accepted_tokens_total ${sample.accepted}`,
     '',
   ].join('\n'));
 });
@@ -53,15 +55,18 @@ console.log(JSON.stringify({
   kvCachePct: projection.kvCachePct,
   running: projection.running,
   promptReusePct: second.totals.promptReusePct,
+  specAcceptPct: second.totals.specAcceptPct,
 }, null, 1));
 
 // First sample has no previous counters (null); the second differs over ~1.1 s, so the
-// rates land just under the full deltas; prefix-cache reuse is exact (5/10 of the window).
+// rates land just under the full deltas; prefix-cache reuse is exact (5/10 of the window);
+// draft acceptance is exact too (300 accepted of 500 drafted in the window).
 const ok = first.servers[0].decodeTps === null
   && projection.decodeTps > 85 && projection.decodeTps <= 100
   && projection.prefillTps > 425 && projection.prefillTps <= 500
   && projection.kvCachePct === 35 && projection.running === 2
-  && second.totals.promptReusePct === 50;
+  && second.totals.promptReusePct === 50
+  && second.totals.specAcceptPct === 60;
 console.log(ok ? 'RATES OK' : 'RATES FAILED');
 fake.close();
 process.exit(ok ? 0 : 1);
