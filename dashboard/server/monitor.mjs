@@ -338,7 +338,10 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
   const reuse = { hits: 0, queries: 0 };
   const spec = { draft: 0, accepted: 0 };
   const served = { count: 0 };
-  const speedCache = new Map(); // serverId -> last reported rates, held across blind ticks
+  const speedCache = new Map(); // serverId -> last measured rates, held across blind ticks
+  // Strata's pattern: the KPI shows the live rate while tokens flow and holds the last
+  // non-zero rate while idle, so the number never toggles between 0 and a value.
+  const heldSpeed = new Map(); // serverId -> last non-zero rates
 
   function serverSpeed(serverId, metrics) {
     const at = Date.now();
@@ -353,10 +356,33 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
     if (accepted !== null && prev && prev.accepted !== null && accepted >= prev.accepted) spec.accepted += accepted - prev.accepted;
     if (requests !== null && prev && prev.requests !== null && requests >= prev.requests) served.count += requests - prev.requests;
     const rates = counterRates(prev, next);
-    if (rates.restart) { speedCache.delete(serverId); return rates; }
-    if (rates.decodeTps !== null) { speedCache.set(serverId, rates); return rates; }
-    if (!prev) return rates; // establishing the baseline: report null, keep the held rate
-    return speedCache.get(serverId) ?? rates; // too-short window: hold the last rate
+    if (rates.restart) { speedCache.delete(serverId); heldSpeed.delete(serverId); return { raw: rates, display: rates, live: false }; }
+    const fresh = rates.decodeTps !== null;
+    if (fresh) speedCache.set(serverId, rates);
+    // A too-short window holds the last measured rate so the sparkline does not blank.
+    const raw = fresh ? rates : (speedCache.get(serverId) ?? rates);
+    if (fresh) {
+      const merged = { ...(heldSpeed.get(serverId) ?? {}) };
+      if (rates.decodeTps > 0) merged.decodeTps = rates.decodeTps;
+      if (rates.prefillTps > 0) merged.prefillTps = rates.prefillTps;
+      heldSpeed.set(serverId, merged);
+    }
+    const held = heldSpeed.get(serverId) ?? {};
+    return {
+      raw,
+      display: {
+        decodeTps: fresh && rates.decodeTps > 0 ? rates.decodeTps : (held.decodeTps ?? raw.decodeTps),
+        prefillTps: fresh && rates.prefillTps > 0 ? rates.prefillTps : (held.prefillTps ?? raw.prefillTps),
+      },
+      live: fresh && rates.decodeTps > 0,
+    };
+  }
+
+  /** A blind tick (probe failed): hold the last measured rate for the chart and the
+   *  last non-zero rate for the KPI, rather than blanking either. */
+  function blindSpeed(serverId) {
+    const raw = speedCache.get(serverId) ?? { decodeTps: null, prefillTps: null };
+    return { raw, display: heldSpeed.get(serverId) ?? raw, live: false };
   }
 
   function recordDone(entry) {
@@ -382,16 +408,15 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
     }
 
     const projections = [];
+    const rawRates = []; // per-second measured rates, for the sparkline history
     await Promise.all(servers.filter((server) => server.state === 'running' || server.state === 'starting').map(async (server) => {
       const apiKey = supervisor.apiKeyFor(server.id);
       const model = catalog.models.find((entry) => entry.id === server.id);
       const metrics = server.state === 'running' ? await probeServerMetrics(server, apiKey) : null;
+      const picked = metrics ? pickServerMetrics(metrics) : null;
       if (!metrics) rateState.delete(server.id); // no counters right now: drop stale rates
-      // A blind tick (probe failed) holds the last reported rate instead of blanking it.
-      const speed = metrics
-        ? serverSpeed(server.id, metrics)
-        : (speedCache.get(server.id) ?? { decodeTps: null, prefillTps: null });
-      const cachePct = metrics ? pickServerMetrics(metrics).cachePct : null;
+      const speed = metrics ? serverSpeed(server.id, metrics) : blindSpeed(server.id);
+      rawRates.push(speed.raw);
       projections.push({
         id: server.id,
         name: server.name,
@@ -407,15 +432,19 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         phase: (activeByServer.get(server.id) ?? 0) > 0 ? 'generating' : server.state === 'running' ? 'idle' : 'starting',
         running: metrics?.['vllm:num_requests_running'] ?? null,
         waiting: metrics?.['vllm:num_requests_waiting'] ?? null,
-        kvCachePct: cachePct !== null ? Math.round(cachePct * 1000) / 10 : null,
-        decodeTps: speed.decodeTps,
-        prefillTps: speed.prefillTps,
+        kvCachePct: picked !== null && picked.cachePct !== null ? Math.round(picked.cachePct * 1000) / 10 : null,
+        decodeTps: speed.display.decodeTps,
+        prefillTps: speed.display.prefillTps,
+        decodeLive: speed.live,
+        promptTokensTotal: picked !== null ? picked.prompt : null,
         error: server.error,
       });
     }));
 
-    const totalTps = (key) => {
-      const values = projections.map((entry) => entry[key]).filter((value) => value !== null);
+    // The sparkline history keeps the raw measured rates (idle dips to 0); the KPI
+    // cards hold the last value instead, so only the chart shows the idle dips.
+    const totalRate = (rates, key) => {
+      const values = rates.map((entry) => entry[key]).filter((value) => value !== null);
       return values.length ? Number(values.reduce((sum, value) => sum + value, 0).toFixed(1)) : null;
     };
     const point = {
@@ -423,8 +452,8 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
       running: projections.reduce((sum, entry) => sum + (entry.running ?? 0), 0),
       waiting: projections.reduce((sum, entry) => sum + (entry.waiting ?? 0), 0),
       kvCachePct: projections.find((entry) => entry.kvCachePct !== null)?.kvCachePct ?? null,
-      decodeTps: totalTps('decodeTps'),
-      prefillTps: totalTps('prefillTps'),
+      decodeTps: totalRate(rawRates, 'decodeTps'),
+      prefillTps: totalRate(rawRates, 'prefillTps'),
     };
     history.push(point);
     if (history.length > HISTORY_MAX) history.shift();

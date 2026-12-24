@@ -1,9 +1,10 @@
 /**
- * The monitor screen: a hero row with live decode/prefill speed on the left and the
- * server cards on the right, then Strata-style metric tiles for the GPUs (load, VRAM,
- * temp, power) and the host (PCIe, CPU, disk, RAM), then the queue/cache/draft cards
- * and the recent request log. The same "server numbers win, host sensors fill gaps"
- * merge Strata's dashboard uses.
+ * The monitor screen: a hero row with the decode speed (Strata-style: live while
+ * tokens flow, held at the last value while idle) and the server's total prefill
+ * tokens on the left and the server cards on the right, then Strata-style metric
+ * tiles for the GPUs (load, VRAM, temp, power) and the host (PCIe, CPU, disk, RAM),
+ * then the queue/cache/draft cards and the recent request log. The same "server
+ * numbers win, host sensors fill gaps" merge Strata's dashboard uses.
  */
 import { Sparkline } from '../components/charts';
 import { Badge, Empty, Icon, Notice } from '../components/ui';
@@ -45,7 +46,7 @@ function ServerCard({ projection }: { projection: ServerProjection }) {
         <span className="small muted">speed</span>
         <span className="small num">
           {projection.decodeTps !== null ? `${projection.decodeTps.toFixed(1)} t/s decode` : '— t/s decode'}
-          {` · ${projection.prefillTps !== null ? `${humanNumber(projection.prefillTps)} t/s prefill` : '— t/s prefill'}`}
+          {` · ${projection.promptTokensTotal !== null ? `${humanNumber(projection.promptTokensTotal)} tokens prefill` : '— prefill'}`}
         </span>
       </div>
       <div className="row wrap" style={{ gap: 12 }}>
@@ -76,7 +77,14 @@ export function MonitorScreen() {
   const gpus = monitor.hardware.gpus ?? [];
   const system = monitor.hardware.system ?? null;
   const history = monitor.history;
-  const lastPoint = history.length ? history[history.length - 1] : null;
+  // Strata's KPI pattern: the decode number holds the last measured rate while idle
+  // (the server reports it held; `decodeLive` says whether it is live right now), and
+  // prefill reports the server's cumulative prompt-token counter instead of a rate.
+  const decodeValues = monitor.servers.map((server) => server.decodeTps).filter((value): value is number => value !== null);
+  const heroDecode = decodeValues.length ? decodeValues.reduce((sum, value) => sum + value, 0) : null;
+  const heroLive = monitor.servers.some((server) => server.decodeLive);
+  const promptTotals = monitor.servers.map((server) => server.promptTokensTotal).filter((value): value is number => value !== null);
+  const prefillTotal = promptTotals.length ? promptTotals.reduce((sum, value) => sum + value, 0) : null;
 
   // Strata's tile pattern: an aggregate value on top, the per-GPU reading under it.
   const picked = <T,>(pick: (gpu: GpuReading) => T | null): T[] =>
@@ -123,19 +131,20 @@ export function MonitorScreen() {
             <div className="row" style={{ gap: 10 }}>
               <Sparkline values={history.map((point) => point.decodeTps)} color="var(--pd-accent)" />
               <span className="stat-value">
-                {lastPoint && lastPoint.decodeTps !== null ? lastPoint.decodeTps.toFixed(1) : '—'}
+                {heroDecode !== null ? heroDecode.toFixed(1) : '—'}
                 <span className="stat-unit"> tok/s</span>
               </span>
+              <span className="muted small">{heroDecode !== null ? (heroLive ? 'now' : 'last measured') : ''}</span>
             </div>
           </div>
           <div>
             <span className="stat-label">Prefill</span>
             <div className="row" style={{ gap: 10 }}>
-              <Sparkline values={history.map((point) => point.prefillTps)} color="var(--pd-info)" />
               <span className="stat-value">
-                {lastPoint && lastPoint.prefillTps !== null ? humanNumber(lastPoint.prefillTps) : '—'}
-                <span className="stat-unit"> tok/s</span>
+                {prefillTotal !== null ? humanNumber(prefillTotal) : '—'}
+                <span className="stat-unit"> tokens</span>
               </span>
+              <span className="muted small">total · since server start</span>
             </div>
           </div>
         </div>

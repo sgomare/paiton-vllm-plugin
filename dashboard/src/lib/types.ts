@@ -138,6 +138,10 @@ export interface ServerProjection {
   kvCachePct: number | null;
   decodeTps: number | null;
   prefillTps: number | null;
+  /** True while the decode rate is measured live; false when the card holds the last one. */
+  decodeLive: boolean;
+  /** Cumulative prompt (prefill) tokens the server has processed, from vllm:prompt_tokens_total. */
+  promptTokensTotal: number | null;
   error: string | null;
 }
 
