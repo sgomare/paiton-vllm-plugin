@@ -59,11 +59,13 @@ console.log(JSON.stringify({
   decodeTps: projection.decodeTps,
   decodeLive: projection.decodeLive,
   prefillTps: projection.prefillTps,
-  promptTokensTotal: projection.promptTokensTotal,
+  prefillLive: projection.prefillLive,
   kvCachePct: projection.kvCachePct,
   running: projection.running,
   idleDecodeTps: idleProjection.decodeTps,
   idleDecodeLive: idleProjection.decodeLive,
+  idlePrefillTps: idleProjection.prefillTps,
+  idlePrefillLive: idleProjection.prefillLive,
   idleHistoryDecodeTps: idle.history[idle.history.length - 1].decodeTps,
   promptReusePct: second.totals.promptReusePct,
   specAcceptPct: second.totals.specAcceptPct,
@@ -73,16 +75,18 @@ console.log(JSON.stringify({
 // First sample has no previous counters (null); the second differs over ~1.1 s, so the
 // rates land just under the full deltas; prefix-cache reuse is exact (5/10 of the window);
 // draft acceptance is exact too (300 accepted of 500 drafted in the window). The idle
-// snapshot holds the decode KPI at the last rate but the sparkline history dips to 0.
+// snapshot holds the decode and prefill KPIs at the last rates, but the sparkline
+// history dips to 0.
 const ok = first.servers[0].decodeTps === null
   && projection.decodeTps > 85 && projection.decodeTps <= 100
   && projection.decodeLive === true
   && projection.prefillTps > 425 && projection.prefillTps <= 500
-  && projection.promptTokensTotal === 1500
+  && projection.prefillLive === true
   && projection.kvCachePct === 35 && projection.running === 2
   && idleProjection.decodeTps > 85 && idleProjection.decodeTps <= 100
   && idleProjection.decodeLive === false
-  && idleProjection.promptTokensTotal === 1500
+  && idleProjection.prefillTps > 425 && idleProjection.prefillTps <= 500
+  && idleProjection.prefillLive === false
   && idle.history[idle.history.length - 1].decodeTps === 0
   && second.totals.promptReusePct === 50
   && second.totals.specAcceptPct === 60

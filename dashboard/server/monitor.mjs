@@ -356,7 +356,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
     if (accepted !== null && prev && prev.accepted !== null && accepted >= prev.accepted) spec.accepted += accepted - prev.accepted;
     if (requests !== null && prev && prev.requests !== null && requests >= prev.requests) served.count += requests - prev.requests;
     const rates = counterRates(prev, next);
-    if (rates.restart) { speedCache.delete(serverId); heldSpeed.delete(serverId); return { raw: rates, display: rates, live: false }; }
+    if (rates.restart) { speedCache.delete(serverId); heldSpeed.delete(serverId); return { raw: rates, display: rates, live: false, prefillLive: false }; }
     const fresh = rates.decodeTps !== null;
     if (fresh) speedCache.set(serverId, rates);
     // A too-short window holds the last measured rate so the sparkline does not blank.
@@ -375,6 +375,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         prefillTps: fresh && rates.prefillTps > 0 ? rates.prefillTps : (held.prefillTps ?? raw.prefillTps),
       },
       live: fresh && rates.decodeTps > 0,
+      prefillLive: fresh && rates.prefillTps > 0,
     };
   }
 
@@ -382,7 +383,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
    *  last non-zero rate for the KPI, rather than blanking either. */
   function blindSpeed(serverId) {
     const raw = speedCache.get(serverId) ?? { decodeTps: null, prefillTps: null };
-    return { raw, display: heldSpeed.get(serverId) ?? raw, live: false };
+    return { raw, display: heldSpeed.get(serverId) ?? raw, live: false, prefillLive: false };
   }
 
   function recordDone(entry) {
@@ -436,7 +437,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         decodeTps: speed.display.decodeTps,
         prefillTps: speed.display.prefillTps,
         decodeLive: speed.live,
-        promptTokensTotal: picked !== null ? picked.prompt : null,
+        prefillLive: speed.prefillLive,
         error: server.error,
       });
     }));
