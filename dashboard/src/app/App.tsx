@@ -48,6 +48,7 @@ export function App() {
   const route = useRoute();
   const connection = useStore((store) => store.connection);
   const servers = useStore((store) => store.servers);
+  const docker = useStore((store) => store.docker);
   const runningCount = Object.values(servers).filter((server) => server.state === 'running').length;
 
   useEffect(() => {
@@ -90,6 +91,12 @@ export function App() {
           {runningCount > 0 ? (
             <span className="badge accent">{runningCount} server{runningCount === 1 ? '' : 's'} running</span>
           ) : null}
+          <span
+            className={`badge ${docker.available ? 'ok' : 'warn'}`}
+            title={docker.available ? 'docker is available on this host' : docker.error ?? 'docker is not available on this host'}
+          >
+            docker {docker.available ? 'ok' : 'unavailable'}
+          </span>
         </header>
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <Screen route={route} />

@@ -1,24 +1,15 @@
 /**
  * The monitor screen: a hero row with live decode/prefill speed on the left and the
  * server cards on the right, then Strata-style metric tiles for the GPUs (load, VRAM,
- * temp, power) and the host (PCIe, CPU, disk, RAM), then the queue/cache cards,
- * host-measured chat totals and the recent request log. The same "server numbers win,
- * host sensors fill gaps" merge Strata's dashboard uses.
+ * temp, power) and the host (PCIe, CPU, disk, RAM), then the queue/cache/draft cards
+ * and the recent request log. The same "server numbers win, host sensors fill gaps"
+ * merge Strata's dashboard uses.
  */
 import { Sparkline } from '../components/charts';
 import { Badge, Empty, Icon, Notice } from '../components/ui';
 import { useStore } from '../lib/store';
 import type { GpuReading, ServerProjection } from '../lib/types';
 import { humanDuration, humanNumber, timeOfDay } from './format';
-
-function StatCard({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div className="card stat-card">
-      <span className="stat-label">{label}</span>
-      <span className="stat-value">{value}{unit ? <span className="stat-unit"> {unit}</span> : null}</span>
-    </div>
-  );
-}
 
 /** One Strata-style metric tile: icon + label, big value, and a per-reading sub line. */
 function Tile({ icon, label, value, unit, sub }: { icon: string; label: string; value: string; unit?: string | null; sub?: string | null }) {
@@ -248,38 +239,23 @@ export function MonitorScreen() {
           </div>
         </div>
         <div className="card stat-card">
-          <span className="stat-label">Docker</span>
-          <span className="stat-value" style={{ fontSize: 15 }}>
-            {monitor.docker.available ? <Badge tone="ok">available</Badge> : <Badge tone="danger">not available</Badge>}
+          <span className="stat-label">Drafts accepted</span>
+          <span className="stat-value">
+            {monitor.totals.specAcceptPct !== null ? `${monitor.totals.specAcceptPct.toFixed(1)}%` : '—'}
           </span>
-          {!monitor.docker.available && monitor.docker.error ? (
-            <span className="muted small">{monitor.docker.error}</span>
-          ) : null}
+          <span className="muted small">
+            {monitor.totals.specAcceptPct !== null ? 'of speculative tokens accepted' : 'no drafted tokens observed yet'}
+          </span>
         </div>
       </div>
 
       <div className="section-head">
-        <span className="section-title">Session totals</span>
-        <span className="section-sub">measured by the dashboard host across chat turns</span>
-      </div>
-      <div className="grid cols-4">
-        <StatCard label="Chat requests" value={humanNumber(monitor.totals.requests)} />
-        <StatCard label="Server requests" value={humanNumber(monitor.totals.requestsServed)} />
-        <StatCard label="Tokens in" value={humanNumber(monitor.totals.tokensIn)} />
-        <StatCard label="Tokens out" value={humanNumber(monitor.totals.tokensOut)} />
-        <StatCard label="Avg decode" value={monitor.totals.avgTps !== null ? String(monitor.totals.avgTps) : '—'} unit="tok/s" />
-        <StatCard label="Avg first token" value={monitor.totals.avgTtftMs !== null ? String(monitor.totals.avgTtftMs) : '—'} unit="ms" />
-        {monitor.totals.promptReusePct !== null ? <StatCard label="Prompt reused" value={`${monitor.totals.promptReusePct.toFixed(1)}%`} /> : null}
-        {monitor.totals.specAcceptPct !== null ? <StatCard label="Draft accepted" value={`${monitor.totals.specAcceptPct.toFixed(1)}%`} /> : null}
-      </div>
-
-      <div className="section-head">
         <span className="section-title">Recent requests</span>
-        <span className="section-sub">chat turns from this page · server-side completions count as Server requests above</span>
+        <span className="section-sub">chat turns from this page · requests from other clients never pass through the dashboard</span>
       </div>
       <div className="card" style={{ padding: 0, overflow: 'auto' }}>
         {monitor.requests.length === 0 ? (
-          <Empty icon="spark" title="No chat turns yet">Send a message in the chat and the numbers land here. Requests from other clients never pass through this page — they show up in the Server requests total.</Empty>
+          <Empty icon="spark" title="No chat turns yet">Send a message in the chat and the numbers land here. Requests from other clients never pass through this page.</Empty>
         ) : (
           <table className="table">
             <thead>
