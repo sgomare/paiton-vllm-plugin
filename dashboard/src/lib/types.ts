@@ -136,6 +136,8 @@ export interface ServerProjection {
   running: number | null;
   waiting: number | null;
   kvCachePct: number | null;
+  decodeTps: number | null;
+  prefillTps: number | null;
   error: string | null;
 }
 
@@ -156,6 +158,8 @@ export interface HistoryPoint {
   running: number;
   waiting: number;
   kvCachePct: number | null;
+  decodeTps: number | null;
+  prefillTps: number | null;
 }
 
 export interface MonitorTotals {
@@ -166,6 +170,7 @@ export interface MonitorTotals {
   ttftCount: number;
   avgTps: number | null;
   avgTtftMs: number | null;
+  promptReusePct: number | null;
 }
 
 export interface MonitorSnapshot {

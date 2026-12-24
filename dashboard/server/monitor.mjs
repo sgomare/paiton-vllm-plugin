@@ -23,6 +23,35 @@ function parsePrometheus(text) {
   return values;
 }
 
+/**
+ * The first metric value whose name matches one of the patterns. vLLM has renamed its
+ * token counters across releases, so each lookup accepts several spellings.
+ */
+function pickMetric(values, ...patterns) {
+  for (const pattern of patterns) {
+    for (const [name, value] of Object.entries(values)) {
+      if (pattern.test(name)) return value;
+    }
+  }
+  return null;
+}
+
+/**
+ * Token rates between two /metrics samples. Counters are cumulative; a negative delta
+ * means the server restarted, not traffic, so it reports null instead.
+ */
+export function counterRates(prev, next) {
+  if (!prev || next.prompt === null || next.generation === null) return { decodeTps: null, prefillTps: null };
+  const seconds = (next.at - prev.at) / 1000;
+  if (seconds <= 0.2) return { decodeTps: null, prefillTps: null };
+  const generationDelta = next.generation - prev.generation;
+  const promptDelta = next.prompt - prev.prompt;
+  return {
+    decodeTps: generationDelta >= 0 ? Number((generationDelta / seconds).toFixed(1)) : null,
+    prefillTps: promptDelta >= 0 ? Number((promptDelta / seconds).toFixed(1)) : null,
+  };
+}
+
 function parseRocmSmi(text) {
   const gpus = new Map();
   const gpu = (index) => {
@@ -275,6 +304,27 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
     return parsePrometheus(metrics.body);
   }
 
+  // Server-side throughput: vLLM exposes cumulative token counters on /metrics, so
+  // differencing them between snapshots gives decode and prefill rates no matter who
+  // calls the API — the chat-turn totals below only see turns the dashboard proxied.
+  const rateState = new Map(); // serverId -> { at, prompt, generation, hits, queries }
+  const reuse = { hits: 0, queries: 0 };
+
+  function serverSpeed(serverId, metrics) {
+    const at = Date.now();
+    const prompt = pickMetric(metrics, /prompt_tokens/);
+    const generation = pickMetric(metrics, /generation_tokens/, /completion_tokens/);
+    const hits = pickMetric(metrics, /prefix_cache_hits/);
+    const queries = pickMetric(metrics, /prefix_cache_queries/);
+    const prev = rateState.get(serverId);
+    const next = { at, prompt, generation, hits, queries };
+    rateState.set(serverId, next);
+    // Counters restart with the server: a negative delta means a restart, not traffic.
+    if (hits !== null && prev && prev.hits !== null && hits >= prev.hits) reuse.hits += hits - prev.hits;
+    if (queries !== null && prev && prev.queries !== null && queries >= prev.queries) reuse.queries += queries - prev.queries;
+    return counterRates(prev, next);
+  }
+
   function recordDone(entry) {
     const at = Date.now();
     requests.unshift({ ...entry, finishedAt: at });
@@ -302,6 +352,8 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
       const apiKey = supervisor.apiKeyFor(server.id);
       const model = catalog.models.find((entry) => entry.id === server.id);
       const metrics = server.state === 'running' ? await probeServerMetrics(server, apiKey) : null;
+      if (!metrics) rateState.delete(server.id); // no counters right now: drop stale rates
+      const speed = metrics ? serverSpeed(server.id, metrics) : { decodeTps: null, prefillTps: null };
       projections.push({
         id: server.id,
         name: server.name,
@@ -320,15 +372,23 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         kvCachePct: metrics?.['vllm:gpu_cache_usage_perc'] !== undefined
           ? Math.round((metrics['vllm:gpu_cache_usage_perc'] ?? 0) * 1000) / 10
           : null,
+        decodeTps: speed.decodeTps,
+        prefillTps: speed.prefillTps,
         error: server.error,
       });
     }));
 
+    const totalTps = (key) => {
+      const values = projections.map((entry) => entry[key]).filter((value) => value !== null);
+      return values.length ? Number(values.reduce((sum, value) => sum + value, 0).toFixed(1)) : null;
+    };
     const point = {
       at: Date.now(),
       running: projections.reduce((sum, entry) => sum + (entry.running ?? 0), 0),
       waiting: projections.reduce((sum, entry) => sum + (entry.waiting ?? 0), 0),
       kvCachePct: projections.find((entry) => entry.kvCachePct !== null)?.kvCachePct ?? null,
+      decodeTps: totalTps('decodeTps'),
+      prefillTps: totalTps('prefillTps'),
     };
     history.push(point);
     if (history.length > HISTORY_MAX) history.shift();
@@ -344,6 +404,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         ...totals,
         avgTps: totals.requests > 0 ? Number((totals.tokensOut / Math.max(1, requests.reduce((sum, entry) => sum + (entry.durationMs ?? 0) / 1000, 0))).toFixed(1)) : null,
         avgTtftMs: totals.ttftCount > 0 ? Math.round(totals.ttftMs / totals.ttftCount) : null,
+        promptReusePct: reuse.queries > 0 ? Math.round((reuse.hits / reuse.queries) * 1000) / 10 : null,
       },
       requests,
       history,

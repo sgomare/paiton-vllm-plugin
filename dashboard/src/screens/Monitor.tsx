@@ -49,6 +49,15 @@ function ServerCard({ projection }: { projection: ServerProjection }) {
         <span className="small muted">queue</span>
         <span className="small num">{projection.running ?? '—'} running · {projection.waiting ?? '—'} waiting</span>
       </div>
+      {projection.decodeTps !== null || projection.prefillTps !== null ? (
+        <div className="row wrap" style={{ gap: 12 }}>
+          <span className="small muted">speed</span>
+          <span className="small num">
+            {projection.decodeTps !== null ? `${projection.decodeTps.toFixed(1)} t/s decode` : '—'}
+            {projection.prefillTps !== null ? ` · ${humanNumber(projection.prefillTps)} t/s prefill` : ''}
+          </span>
+        </div>
+      ) : null}
       <div className="row wrap" style={{ gap: 12 }}>
         <span className="small muted">KV cache</span>
         <span className="small num">{projection.kvCachePct !== null ? `${projection.kvCachePct.toFixed(1)}%` : '—'}</span>
@@ -77,6 +86,7 @@ export function MonitorScreen() {
   const gpus = monitor.hardware.gpus ?? [];
   const system = monitor.hardware.system ?? null;
   const history = monitor.history;
+  const lastPoint = history.length ? history[history.length - 1] : null;
 
   // Strata's tile pattern: an aggregate value on top, the per-GPU reading under it.
   const picked = <T,>(pick: (gpu: GpuReading) => T | null): T[] =>
@@ -219,6 +229,26 @@ export function MonitorScreen() {
           </div>
         </div>
         <div className="card stat-card">
+          <span className="stat-label">Decode</span>
+          <div className="row" style={{ gap: 10 }}>
+            <Sparkline values={history.map((point) => point.decodeTps)} color="var(--pd-accent)" />
+            <span className="stat-value">
+              {lastPoint && lastPoint.decodeTps !== null ? lastPoint.decodeTps.toFixed(1) : '—'}
+              <span className="stat-unit"> tok/s</span>
+            </span>
+          </div>
+        </div>
+        <div className="card stat-card">
+          <span className="stat-label">Prefill</span>
+          <div className="row" style={{ gap: 10 }}>
+            <Sparkline values={history.map((point) => point.prefillTps)} color="var(--pd-info)" />
+            <span className="stat-value">
+              {lastPoint && lastPoint.prefillTps !== null ? humanNumber(lastPoint.prefillTps) : '—'}
+              <span className="stat-unit"> tok/s</span>
+            </span>
+          </div>
+        </div>
+        <div className="card stat-card">
           <span className="stat-label">Docker</span>
           <span className="stat-value" style={{ fontSize: 15 }}>
             {monitor.docker.available ? <Badge tone="ok">available</Badge> : <Badge tone="danger">not available</Badge>}
@@ -239,6 +269,7 @@ export function MonitorScreen() {
         <StatCard label="Tokens out" value={humanNumber(monitor.totals.tokensOut)} />
         <StatCard label="Avg decode" value={monitor.totals.avgTps !== null ? String(monitor.totals.avgTps) : '—'} unit="tok/s" />
         <StatCard label="Avg first token" value={monitor.totals.avgTtftMs !== null ? String(monitor.totals.avgTtftMs) : '—'} unit="ms" />
+        {monitor.totals.promptReusePct !== null ? <StatCard label="Prompt reused" value={`${monitor.totals.promptReusePct.toFixed(1)}%`} /> : null}
       </div>
 
       <div className="section-head">

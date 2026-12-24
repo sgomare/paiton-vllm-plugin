@@ -1,5 +1,5 @@
 /** Quick parser check against the documented amd-smi and /proc sample outputs. */
-import { parseAmdSmiMonitor, parseAmdSmiStatic } from '../server/monitor.mjs';
+import { parseAmdSmiMonitor, parseAmdSmiStatic, counterRates } from '../server/monitor.mjs';
 import { parseProcStatCpu, cpuLoadPct, parseLinuxDiskCounters, diskRateMbs, pcieGenFromGts } from '../server/hardware.mjs';
 
 // From the amd-smi docs: APU layout — the last column is GTT_USAGE with a used/total pair.
@@ -61,6 +61,11 @@ const rate = diskRateMbs({ read: 0, write: 0 }, counters, 1000);
 
 console.log('cpu load:', load, 'disk counters:', counters, 'rate:', rate, 'gen:', pcieGenFromGts('16.0 GT/s PCIe'));
 
+// vLLM token counters differenced over two snapshots, plus a server restart (counters reset).
+const rates = counterRates({ at: 0, prompt: 1000, generation: 500 }, { at: 2000, prompt: 3000, generation: 700 });
+const restart = counterRates({ at: 0, prompt: 1000, generation: 500 }, { at: 2000, prompt: 10, generation: 20 });
+console.log('token rates:', rates, restart);
+
 const ok =
   apu.length === 2 && apu[0].powerW === 49 && apu[0].tempC === 27 && apu[0].utilizationPct === 2
   && apu[0].vramUsedGb === 0 && Math.abs(apu[0].vramTotalGb - 376.7) < 0.001 && apu[0].name === null
@@ -74,6 +79,8 @@ const ok =
   && load === Math.round(100 * (1 - (960 - 850) / (1220 - 1000)))
   && counters.read === 678 * 512 && counters.write === 456 * 512
   && rate.readMbs === Math.round((678 * 512) / 1024 ** 2 * 10) / 10
-  && pcieGenFromGts('16.0 GT/s PCIe') === 4 && pcieGenFromGts('8 GT/s') === 3 && pcieGenFromGts('N/A') === null;
+  && pcieGenFromGts('16.0 GT/s PCIe') === 4 && pcieGenFromGts('8 GT/s') === 3 && pcieGenFromGts('N/A') === null
+  && rates.decodeTps === 100 && rates.prefillTps === 1000
+  && restart.decodeTps === null && restart.prefillTps === null;
 console.log(ok ? 'PARSERS OK' : 'PARSERS FAILED');
 process.exit(ok ? 0 : 1);
