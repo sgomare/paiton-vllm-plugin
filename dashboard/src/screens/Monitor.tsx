@@ -1,8 +1,9 @@
 /**
- * The monitor screen: Strata-style metric tiles for the GPUs (load, VRAM, temp, power)
- * and the host (PCIe, CPU, disk, RAM), plus vLLM queue and KV-cache metrics from the
- * running servers, host-measured chat totals and the recent request log. The same
- * "server numbers win, host sensors fill gaps" merge Strata's dashboard uses.
+ * The monitor screen: the running servers first (phase, queue, speed, KV cache from
+ * each vLLM's /metrics), then Strata-style metric tiles for the GPUs (load, VRAM,
+ * temp, power) and the host (PCIe, CPU, disk, RAM), then throughput sparklines,
+ * host-measured chat totals and the recent request log. The same "server numbers
+ * win, host sensors fill gaps" merge Strata's dashboard uses.
  */
 import { Sparkline } from '../components/charts';
 import { Badge, Empty, Icon, Notice } from '../components/ui';
@@ -127,6 +128,18 @@ export function MonitorScreen() {
       ) : null}
 
       <div className="section-head">
+        <span className="section-title">Servers</span>
+        <span className="section-sub">phase, queue and KV cache from each vLLM server's /metrics</span>
+      </div>
+      {monitor.servers.length === 0 ? (
+        <div className="card"><Empty icon="servers" title="Nothing is serving">Start a model from the library.</Empty></div>
+      ) : (
+        <div className="grid cols-2">
+          {monitor.servers.map((projection) => <ServerCard key={projection.id} projection={projection} />)}
+        </div>
+      )}
+
+      <div className="section-head">
         <span className="section-title">GPUs</span>
         <span className="section-sub">{monitor.hardware.source ?? 'GPU sensors'}, sampled every 5 s</span>
       </div>
@@ -186,18 +199,6 @@ export function MonitorScreen() {
           sub={system && system.ramTotalGb > 0 ? `${Math.round((system.ramUsedGb / system.ramTotalGb) * 100)}% used` : null}
         />
       </div>
-
-      <div className="section-head">
-        <span className="section-title">Servers</span>
-        <span className="section-sub">phase, queue and KV cache from each vLLM server's /metrics</span>
-      </div>
-      {monitor.servers.length === 0 ? (
-        <div className="card"><Empty icon="servers" title="Nothing is serving">Start a model from the library.</Empty></div>
-      ) : (
-        <div className="grid cols-2">
-          {monitor.servers.map((projection) => <ServerCard key={projection.id} projection={projection} />)}
-        </div>
-      )}
 
       <div className="section-head">
         <span className="section-title">Throughput</span>
