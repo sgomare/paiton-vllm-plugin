@@ -141,7 +141,7 @@ export function MonitorScreen() {
             </div>
           </div>
           <div>
-            <span className="stat-label">Prefill</span>
+            <span className="stat-label">Prefill Throughput</span>
             <div className="row" style={{ gap: 10 }}>
               <Sparkline values={history.map((point) => point.prefillTps)} color="var(--pd-info)" />
               <span className="stat-value">
