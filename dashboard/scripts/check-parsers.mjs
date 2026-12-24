@@ -2,7 +2,7 @@
  *  plus a real trimmed /metrics dump from the inference host. */
 import { readFileSync } from 'node:fs';
 import { parseAmdSmiMonitor, parseAmdSmiStatic, counterRates, parsePrometheus, pickServerMetrics } from '../server/monitor.mjs';
-import { parseProcStatCpu, cpuLoadPct, parseLinuxDiskCounters, diskRateMbs, pcieGenFromGts } from '../server/hardware.mjs';
+import { parseProcStatCpu, cpuLoadPct, parseLinuxDiskCounters, diskRateMbs, pcieGenFromGts, parseCpuInfoCores } from '../server/hardware.mjs';
 
 // From the amd-smi docs: APU layout — the last column is GTT_USAGE with a used/total pair.
 const monitorApu = `GPU XCP POWER GPU_T MEM_T GFX_CLK GFX% MEM% ENC% DEC% GTT_USAGE
@@ -61,6 +61,24 @@ const diskstats = ' 259       0 nvme0n1 1234    5   678  9000  234    6   456 10
 const counters = parseLinuxDiskCounters(diskstats, ['nvme0n1']);
 const rate = diskRateMbs({ read: 0, write: 0 }, counters, 1000);
 
+// /proc/cpuinfo: 8 logical CPUs over 4 physical cores, 1 socket (keys contain spaces —
+// the old single-token regex never matched them and the tile showed "? cores").
+const cpuinfo = Array.from({ length: 8 }, (_, i) => `processor\t: ${i}
+model name\t: AMD EPYC 9004 Series
+physical id\t: 0
+core id\t\t: ${i % 4}
+cpu cores\t: 4
+siblings\t: 16`).join('\n');
+// A virtualized/ARM-style dump without core ids: cores per package × packages.
+const cpuinfoNoIds = `processor\t: 0
+cpu cores\t: 2
+physical id\t: 0
+processor\t: 1
+cpu cores\t: 2
+physical id\t: 1`;
+const cores = parseCpuInfoCores(cpuinfo);
+const coresNoIds = parseCpuInfoCores(cpuinfoNoIds);
+
 console.log('cpu load:', load, 'disk counters:', counters, 'rate:', rate, 'gen:', pcieGenFromGts('16.0 GT/s PCIe'));
 
 // vLLM token counters differenced over two snapshots, plus a server restart (counters reset).
@@ -92,6 +110,7 @@ const ok =
   && counters.read === 678 * 512 && counters.write === 456 * 512
   && rate.readMbs === Math.round((678 * 512) / 1024 ** 2 * 10) / 10
   && pcieGenFromGts('16.0 GT/s PCIe') === 4 && pcieGenFromGts('8 GT/s') === 3 && pcieGenFromGts('N/A') === null
+  && cores === 4 && coresNoIds === 4 && parseCpuInfoCores('') === null
   && rates.decodeTps === 100 && rates.prefillTps === 1000
   && restart.decodeTps === null && restart.prefillTps === null
   && picked.prompt === 408673564 && picked.generation === 4380920

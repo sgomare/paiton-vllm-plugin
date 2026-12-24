@@ -6,6 +6,7 @@
  */
 import os from 'node:os';
 import { readFileSync, readdirSync } from 'node:fs';
+import { run } from './util.mjs';
 
 /** The aggregate "cpu" line of /proc/stat as {total, idle} tick counters, or null. */
 export function parseProcStatCpu(raw) {
@@ -93,19 +94,33 @@ export function pcieLink(bdf) {
   }
 }
 
-/** Physical core count from /proc/cpuinfo (unique physical-id/core-id pairs), or null. */
+/**
+ * Physical core count from a /proc/cpuinfo dump, or null when it cannot be read.
+ * Counts unique physical-id/core-id pairs; hosts that omit those (ARM, some VMs)
+ * fall back to "cpu cores" per package times the number of packages. Keys contain
+ * spaces ("physical id"), so the key group must allow them.
+ */
+export function parseCpuInfoCores(raw) {
+  const pairs = new Set();
+  const sockets = new Set();
+  let socket = null;
+  let coresPerSocket = null;
+  for (const line of (raw ?? '').split('\n')) {
+    const match = /^([a-z][a-z0-9 _-]*)\s*:\s*(\d+)\s*$/i.exec(line.trim());
+    if (!match) continue;
+    const [, key, value] = match;
+    if (key === 'physical id') { socket = value; sockets.add(value); }
+    else if (key === 'core id') pairs.add(`${socket ?? '?'}:${value}`);
+    else if (key === 'cpu cores' && coresPerSocket === null) coresPerSocket = Number(value);
+  }
+  if (pairs.size) return pairs.size;
+  if (coresPerSocket !== null && sockets.size) return coresPerSocket * sockets.size;
+  return null;
+}
+
 function physicalCores() {
   try {
-    const raw = readFileSync('/proc/cpuinfo', 'utf8');
-    const pairs = new Set();
-    let socket = null;
-    for (const line of raw.split('\n')) {
-      const match = /^(\S+)\s*:\s*(\d+)$/.exec(line.trim());
-      if (!match) continue;
-      if (match[1] === 'physical id') socket = match[2];
-      if (match[1] === 'core id') pairs.add(`${socket}:${match[2]}`);
-    }
-    return pairs.size || null;
+    return parseCpuInfoCores(readFileSync('/proc/cpuinfo', 'utf8'));
   } catch {
     return null;
   }
@@ -119,7 +134,12 @@ export function createSystemSampler() {
   const cpus = os.cpus();
   const cpuModel = cpus[0]?.model?.replace(/\s+/g, ' ').trim() ?? null;
   const cpuThreads = cpus.length;
-  const cpuCores = physicalCores();
+  let cpuCores = physicalCores();
+  if (cpuCores === null && process.platform === 'darwin') {
+    // macOS has no /proc; sysctl knows the physical core count.
+    const result = run('sysctl', ['-n', 'hw.physicalcpu'], { timeoutMs: 2000 });
+    if (result.code === 0 && Number.isFinite(Number(result.stdout.trim()))) cpuCores = Number(result.stdout.trim());
+  }
   let previousCpu = null;
   let previousDisk = null;
   let previousAt = 0;
