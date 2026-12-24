@@ -1,9 +1,9 @@
 /**
- * The monitor screen: the running servers first (phase, queue, speed, KV cache from
- * each vLLM's /metrics), then Strata-style metric tiles for the GPUs (load, VRAM,
- * temp, power) and the host (PCIe, CPU, disk, RAM), then throughput sparklines,
- * host-measured chat totals and the recent request log. The same "server numbers
- * win, host sensors fill gaps" merge Strata's dashboard uses.
+ * The monitor screen: a hero row with live decode/prefill speed on the left and the
+ * server cards on the right, then Strata-style metric tiles for the GPUs (load, VRAM,
+ * temp, power) and the host (PCIe, CPU, disk, RAM), then the queue/cache cards,
+ * host-measured chat totals and the recent request log. The same "server numbers win,
+ * host sensors fill gaps" merge Strata's dashboard uses.
  */
 import { Sparkline } from '../components/charts';
 import { Badge, Empty, Icon, Notice } from '../components/ui';
@@ -127,17 +127,37 @@ export function MonitorScreen() {
         </div>
       ) : null}
 
-      <div className="section-head">
-        <span className="section-title">Servers</span>
-        <span className="section-sub">phase, queue and KV cache from each vLLM server's /metrics</span>
-      </div>
-      {monitor.servers.length === 0 ? (
-        <div className="card"><Empty icon="servers" title="Nothing is serving">Start a model from the library.</Empty></div>
-      ) : (
-        <div className="grid cols-2">
-          {monitor.servers.map((projection) => <ServerCard key={projection.id} projection={projection} />)}
+      <div className="grid cols-2" style={{ alignItems: 'start' }}>
+        <div className="card stat-card" style={{ gap: 12 }}>
+          <div>
+            <span className="stat-label">Decode</span>
+            <div className="row" style={{ gap: 10 }}>
+              <Sparkline values={history.map((point) => point.decodeTps)} color="var(--pd-accent)" />
+              <span className="stat-value">
+                {lastPoint && lastPoint.decodeTps !== null ? lastPoint.decodeTps.toFixed(1) : '—'}
+                <span className="stat-unit"> tok/s</span>
+              </span>
+            </div>
+          </div>
+          <div>
+            <span className="stat-label">Prefill</span>
+            <div className="row" style={{ gap: 10 }}>
+              <Sparkline values={history.map((point) => point.prefillTps)} color="var(--pd-info)" />
+              <span className="stat-value">
+                {lastPoint && lastPoint.prefillTps !== null ? humanNumber(lastPoint.prefillTps) : '—'}
+                <span className="stat-unit"> tok/s</span>
+              </span>
+            </div>
+          </div>
         </div>
-      )}
+        <div className="col" style={{ gap: 14 }}>
+          {monitor.servers.length === 0 ? (
+            <div className="card"><Empty icon="servers" title="Nothing is serving">Start a model from the library.</Empty></div>
+          ) : (
+            monitor.servers.map((projection) => <ServerCard key={projection.id} projection={projection} />)
+          )}
+        </div>
+      </div>
 
       <div className="section-head">
         <span className="section-title">GPUs</span>
@@ -226,26 +246,6 @@ export function MonitorScreen() {
             <span className="stat-value">
               {history.length && history[history.length - 1].kvCachePct !== null
                 ? `${history[history.length - 1].kvCachePct?.toFixed(0)}%` : '—'}
-            </span>
-          </div>
-        </div>
-        <div className="card stat-card">
-          <span className="stat-label">Decode</span>
-          <div className="row" style={{ gap: 10 }}>
-            <Sparkline values={history.map((point) => point.decodeTps)} color="var(--pd-accent)" />
-            <span className="stat-value">
-              {lastPoint && lastPoint.decodeTps !== null ? lastPoint.decodeTps.toFixed(1) : '—'}
-              <span className="stat-unit"> tok/s</span>
-            </span>
-          </div>
-        </div>
-        <div className="card stat-card">
-          <span className="stat-label">Prefill</span>
-          <div className="row" style={{ gap: 10 }}>
-            <Sparkline values={history.map((point) => point.prefillTps)} color="var(--pd-info)" />
-            <span className="stat-value">
-              {lastPoint && lastPoint.prefillTps !== null ? humanNumber(lastPoint.prefillTps) : '—'}
-              <span className="stat-unit"> tok/s</span>
             </span>
           </div>
         </div>
