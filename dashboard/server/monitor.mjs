@@ -55,6 +55,8 @@ export function pickServerMetrics(values) {
     accepted: pickMetric(values, /spec_decode_num_accepted_tokens_total/),
     // Recent vLLM renamed the KV-cache gauge from gpu_cache_usage_perc to kv_cache_usage_perc.
     cachePct: pickMetric(values, /^vllm:gpu_cache_usage_perc$/, /^vllm:kv_cache_usage_perc$/),
+    // Completed requests, summed over the finished_reason labels.
+    requests: pickMetric(values, /^vllm:request_success_total$/),
   };
 }
 
@@ -63,14 +65,17 @@ export function pickServerMetrics(values) {
  * means the server restarted, not traffic, so it reports null instead.
  */
 export function counterRates(prev, next) {
-  if (!prev || next.prompt === null || next.generation === null) return { decodeTps: null, prefillTps: null };
+  if (!prev || next.prompt === null || next.generation === null) return { decodeTps: null, prefillTps: null, restart: false };
   const seconds = (next.at - prev.at) / 1000;
-  if (seconds <= 0.2) return { decodeTps: null, prefillTps: null };
   const generationDelta = next.generation - prev.generation;
   const promptDelta = next.prompt - prev.prompt;
+  // Counters that went backwards mean the server restarted, not traffic.
+  const restart = generationDelta < 0 || promptDelta < 0;
+  if (seconds <= 0.2) return { decodeTps: null, prefillTps: null, restart: false };
   return {
-    decodeTps: generationDelta >= 0 ? Number((generationDelta / seconds).toFixed(1)) : null,
-    prefillTps: promptDelta >= 0 ? Number((promptDelta / seconds).toFixed(1)) : null,
+    decodeTps: !restart ? Number((generationDelta / seconds).toFixed(1)) : null,
+    prefillTps: !restart ? Number((promptDelta / seconds).toFixed(1)) : null,
+    restart,
   };
 }
 
@@ -329,22 +334,29 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
   // Server-side throughput: vLLM exposes cumulative token counters on /metrics, so
   // differencing them between snapshots gives decode and prefill rates no matter who
   // calls the API — the chat-turn totals below only see turns the dashboard proxied.
-  const rateState = new Map(); // serverId -> { at, prompt, generation, hits, queries, draft, accepted }
+  const rateState = new Map(); // serverId -> { at, prompt, generation, hits, queries, draft, accepted, requests }
   const reuse = { hits: 0, queries: 0 };
   const spec = { draft: 0, accepted: 0 };
+  const served = { count: 0 };
+  const speedCache = new Map(); // serverId -> last reported rates, held across blind ticks
 
   function serverSpeed(serverId, metrics) {
     const at = Date.now();
-    const { prompt, generation, hits, queries, draft, accepted } = pickServerMetrics(metrics);
+    const { prompt, generation, hits, queries, draft, accepted, requests } = pickServerMetrics(metrics);
     const prev = rateState.get(serverId);
-    const next = { at, prompt, generation, hits, queries, draft, accepted };
+    const next = { at, prompt, generation, hits, queries, draft, accepted, requests };
     rateState.set(serverId, next);
     // Counters restart with the server: a negative delta means a restart, not traffic.
     if (hits !== null && prev && prev.hits !== null && hits >= prev.hits) reuse.hits += hits - prev.hits;
     if (queries !== null && prev && prev.queries !== null && queries >= prev.queries) reuse.queries += queries - prev.queries;
     if (draft !== null && prev && prev.draft !== null && draft >= prev.draft) spec.draft += draft - prev.draft;
     if (accepted !== null && prev && prev.accepted !== null && accepted >= prev.accepted) spec.accepted += accepted - prev.accepted;
-    return counterRates(prev, next);
+    if (requests !== null && prev && prev.requests !== null && requests >= prev.requests) served.count += requests - prev.requests;
+    const rates = counterRates(prev, next);
+    if (rates.restart) { speedCache.delete(serverId); return rates; }
+    if (rates.decodeTps !== null) { speedCache.set(serverId, rates); return rates; }
+    if (!prev) return rates; // establishing the baseline: report null, keep the held rate
+    return speedCache.get(serverId) ?? rates; // too-short window: hold the last rate
   }
 
   function recordDone(entry) {
@@ -375,7 +387,10 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
       const model = catalog.models.find((entry) => entry.id === server.id);
       const metrics = server.state === 'running' ? await probeServerMetrics(server, apiKey) : null;
       if (!metrics) rateState.delete(server.id); // no counters right now: drop stale rates
-      const speed = metrics ? serverSpeed(server.id, metrics) : { decodeTps: null, prefillTps: null };
+      // A blind tick (probe failed) holds the last reported rate instead of blanking it.
+      const speed = metrics
+        ? serverSpeed(server.id, metrics)
+        : (speedCache.get(server.id) ?? { decodeTps: null, prefillTps: null });
       const cachePct = metrics ? pickServerMetrics(metrics).cachePct : null;
       projections.push({
         id: server.id,
@@ -427,6 +442,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
         avgTtftMs: totals.ttftCount > 0 ? Math.round(totals.ttftMs / totals.ttftCount) : null,
         promptReusePct: reuse.queries > 0 ? Math.round((reuse.hits / reuse.queries) * 1000) / 10 : null,
         specAcceptPct: spec.draft > 0 ? Math.round((spec.accepted / spec.draft) * 1000) / 10 : null,
+        requestsServed: served.count,
       },
       requests,
       history,
@@ -436,7 +452,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
   function startLoops() {
     timer = setInterval(async () => {
       try {
-        const frame = await snapshot();
+        const frame = await serializedSnapshot();
         hub.send('monitor', frame);
       } catch { /* the next tick tries again */ }
     }, 1000);
@@ -447,5 +463,15 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
     if (timer) clearInterval(timer);
   }
 
-  return { snapshot, recordDone, startLoops, stopLoops };
+  // Never overlap snapshots: the tick handler is async, so a slow snapshot (sync sensor
+  // probes, a big /metrics body) would let the next tick start inside the rate window
+  // and blank the KPIs. One snapshot at a time, in order.
+  let chain = Promise.resolve();
+  function serializedSnapshot() {
+    const next = chain.then(() => snapshot());
+    chain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  return { snapshot: serializedSnapshot, recordDone, startLoops, stopLoops };
 }

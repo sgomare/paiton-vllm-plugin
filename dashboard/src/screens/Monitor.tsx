@@ -263,7 +263,8 @@ export function MonitorScreen() {
         <span className="section-sub">measured by the dashboard host across chat turns</span>
       </div>
       <div className="grid cols-4">
-        <StatCard label="Requests" value={humanNumber(monitor.totals.requests)} />
+        <StatCard label="Chat requests" value={humanNumber(monitor.totals.requests)} />
+        <StatCard label="Server requests" value={humanNumber(monitor.totals.requestsServed)} />
         <StatCard label="Tokens in" value={humanNumber(monitor.totals.tokensIn)} />
         <StatCard label="Tokens out" value={humanNumber(monitor.totals.tokensOut)} />
         <StatCard label="Avg decode" value={monitor.totals.avgTps !== null ? String(monitor.totals.avgTps) : '—'} unit="tok/s" />
@@ -274,11 +275,11 @@ export function MonitorScreen() {
 
       <div className="section-head">
         <span className="section-title">Recent requests</span>
-        <span className="section-sub">newest first</span>
+        <span className="section-sub">chat turns from this page · server-side completions count as Server requests above</span>
       </div>
       <div className="card" style={{ padding: 0, overflow: 'auto' }}>
         {monitor.requests.length === 0 ? (
-          <Empty icon="spark" title="No chat turns yet">Send a message in the chat and the numbers land here.</Empty>
+          <Empty icon="spark" title="No chat turns yet">Send a message in the chat and the numbers land here. Requests from other clients never pass through this page — they show up in the Server requests total.</Empty>
         ) : (
           <table className="table">
             <thead>

@@ -50,6 +50,10 @@ vllm:generation_tokens_total{engine="0",model_name="qwen4"} 4.38092e+06
 # HELP vllm:generation_tokens_created Number of generation tokens processed.
 # TYPE vllm:generation_tokens_created gauge
 vllm:generation_tokens_created{engine="0",model_name="qwen4"} 1.7979498156940742e+09
+# HELP vllm:request_success_total Count of successfully processed requests.
+# TYPE vllm:request_success_total counter
+vllm:request_success_total{engine="0",finished_reason="stop",model_name="qwen4"} 4063.0
+vllm:request_success_total{engine="0",finished_reason="length",model_name="qwen4"} 74.0
 # HELP vllm:request_prompt_tokens Number of prefill tokens processed.
 # TYPE vllm:request_prompt_tokens histogram
 vllm:request_prompt_tokens_bucket{engine="0",le="+Inf",model_name="qwen4"} 4137.0

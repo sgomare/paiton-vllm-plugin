@@ -97,6 +97,7 @@ const ok =
   && picked.prompt === 408673564 && picked.generation === 4380920
   && picked.cachePct === 0 && picked.hits === 0 && picked.queries === 0
   && picked.draft === 11462507 && picked.accepted === 2745254
+  && picked.requests === 4137
   && multiEngine['vllm:num_requests_running'] === 7;
 console.log(ok ? 'PARSERS OK' : 'PARSERS FAILED');
 process.exit(ok ? 0 : 1);
