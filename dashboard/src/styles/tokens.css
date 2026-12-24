@@ -1,0 +1,80 @@
+/*
+ * Paiton dashboard design tokens.
+ *
+ * Ported from Strata's design kit (MIT, © Niko1221 and the Strata contributors) with the
+ * Paiton palette from assets/paiton-banner.svg: brand orange on dark navy.
+ *
+ * House rules (same as Strata's):
+ *  - no gradients, flat surfaces
+ *  - one accent colour; every other colour is a semantic token
+ *  - light and dark share one layout: only the tokens change
+ */
+
+:root {
+  --pd-bg: #f7f8fa;
+  --pd-surface: #ffffff;
+  --pd-surface-2: #eef1f5;
+  --pd-surface-3: #e5eaf0;
+  --pd-line: #dfe5eb;
+  --pd-line-strong: #c8d2db;
+  --pd-ink: #1d2b35;
+  --pd-ink-soft: #4e5f6b;
+  --pd-ink-faint: #7c8b97;
+  --pd-accent: #ef713b;
+  --pd-accent-strong: #d95f2b;
+  --pd-accent-ink: #b34e22;
+  --pd-accent-tint: rgba(239, 113, 59, 0.10);
+  --pd-accent-tint-strong: rgba(239, 113, 59, 0.18);
+  --pd-on-accent: #ffffff;
+  --pd-info: #2563eb;
+  --pd-info-tint: rgba(37, 99, 235, 0.10);
+  --pd-warn: #b45309;
+  --pd-warn-tint: rgba(180, 83, 9, 0.12);
+  --pd-danger: #dc2626;
+  --pd-danger-tint: rgba(220, 38, 38, 0.10);
+  --pd-ok: #15803d;
+  --pd-ok-tint: rgba(21, 128, 61, 0.10);
+
+  --pd-sh-card: 0 1px 2px rgba(29, 43, 53, 0.05), 0 1px 3px rgba(29, 43, 53, 0.06);
+  --pd-sh-bar: 0 1px 0 rgba(29, 43, 53, 0.06);
+  --pd-sh-pop: 0 8px 28px rgba(29, 43, 53, 0.16), 0 2px 8px rgba(29, 43, 53, 0.10);
+
+  --pd-r-sm: 8px;
+  --pd-r-md: 12px;
+  --pd-r-lg: 16px;
+  --pd-r-xl: 20px;
+
+  --pd-sidebar-w: 232px;
+  --pd-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --pd-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+[data-theme="dark"] {
+  --pd-bg: #111a24;
+  --pd-surface: #17232f;
+  --pd-surface-2: #1d2c3a;
+  --pd-surface-3: #243646;
+  --pd-line: #263848;
+  --pd-line-strong: #35495b;
+  --pd-ink: #f5f7fa;
+  --pd-ink-soft: #c5d2db;
+  --pd-ink-faint: #8fa3b0;
+  --pd-accent: #f47c48;
+  --pd-accent-strong: #f79067;
+  --pd-accent-ink: #f47c48;
+  --pd-accent-tint: rgba(244, 124, 72, 0.14);
+  --pd-accent-tint-strong: rgba(244, 124, 72, 0.22);
+  --pd-on-accent: #1a1108;
+  --pd-info: #60a5fa;
+  --pd-info-tint: rgba(96, 165, 250, 0.14);
+  --pd-warn: #f59e0b;
+  --pd-warn-tint: rgba(245, 158, 11, 0.14);
+  --pd-danger: #f87171;
+  --pd-danger-tint: rgba(248, 113, 113, 0.14);
+  --pd-ok: #4ade80;
+  --pd-ok-tint: rgba(74, 222, 128, 0.14);
+
+  --pd-sh-card: 0 1px 2px rgba(0, 0, 0, 0.30), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --pd-sh-bar: 0 1px 0 rgba(0, 0, 0, 0.30);
+  --pd-sh-pop: 0 10px 32px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.40);
+}

@@ -1,0 +1,31 @@
+{
+  "name": "paiton-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Paiton dashboard — a Strata-style web GUI: browse the model library, start and stop the Docker launchers, chat with the OpenAI-compatible API and watch live metrics.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "dev:host": "node server/index.mjs",
+    "build": "vite build",
+    "serve": "node server/index.mjs --dist dist",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test server/tests/"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

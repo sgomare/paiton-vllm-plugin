@@ -54,3 +54,13 @@ generated implementation source remain private. The managed image installs its
 pinned PyTorch/ROCm, Diffusers and Transformers dependencies from public upstream
 distributions, retaining their notices. See the
 [image package notices](models/Qwen-Image-2.1/THIRD_PARTY_NOTICES.md).
+
+## Paiton dashboard (Strata-derived interface)
+
+The web dashboard under `dashboard/` ports the interface design and interaction
+patterns of [Strata](https://github.com/Niko1221/Strata): design tokens, hash
+routing, the server-sent-events state channel, NDJSON chat frames and the
+monitor merge. Strata is MIT License, Copyright (c) 2026 Niko1221 and the
+Strata contributors; see [Strata's license](https://github.com/Niko1221/Strata/blob/main/LICENSE).
+The dashboard host and screens are a rewrite for Paiton, not a copy of Strata's
+engine-specific code, and remain Apache-2.0 like the rest of this repository.

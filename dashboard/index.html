@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Paiton Dashboard</title>
+    <meta name="description" content="Browse, launch and chat with the Paiton vLLM models on your Radeon AI PRO R9700." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f9fafb" />
+    <script>
+      // Set the saved appearance before CSS and logos are painted (same pattern as Strata's shell).
+      try {
+        const saved = JSON.parse(localStorage.getItem('paiton.prefs.v1') || '{}');
+        const choice = saved.theme ?? 'system';
+        const theme = choice === 'dark' || (choice === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#111a24' : '#f9fafb';
+      } catch { document.documentElement.dataset.theme = 'light'; }
+    </script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

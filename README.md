@@ -469,6 +469,7 @@ container releases; use the model's container guide for its published release pr
 
 | Looking for | Guide |
 | --- | --- |
+| Browse models, start servers, chat and watch metrics in a browser | [Paiton dashboard](dashboard/README.md) |
 | Reuse downloaded weights, configure caches or prepare offline | [Model weights and caches](docs/MODEL_WEIGHTS.md) |
 | Install into a supported vLLM environment | [Native installation](docs/NATIVE_EXECUTION.md) |
 | Use the older compatibility launcher | [Legacy vLLM launcher](docs/EXISTING_VLLM.md) |

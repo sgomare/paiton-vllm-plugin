@@ -1,0 +1,486 @@
+{
+  "$schema": "paiton-dashboard/catalog/1",
+  "note": "Machine-readable catalog of the Paiton model library. Chat models carry everything the dashboard needs to launch them through the repo's own launchers; image/video/3D tools are listed with their terminal commands and guides. Keep ports and container names in sync with models/*/serve-docker.sh and run-*.sh.",
+  "models": [
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4-35B-A3B",
+      "family": "Qwen4",
+      "category": "chat",
+      "blurb": "Chat, coding, tools and image input on a single R9700. 3-bit or 4-bit weights with the Paiton drafter; fast prefill by default.",
+      "guide": "models/Qwen4-35B-A3B/README.md",
+      "hardware": "1x R9700 (32 GB); --gpu 0,1 runs one server on two",
+      "highlights": [
+        "369 tok/s weighted decode, one request (3-bit, BetterBench)",
+        "14,007 tok/s prompt reading at the 8K depth",
+        "499,712 tokens of context per request; 1,046,528 with --kv-host auto"
+      ],
+      "api": { "model": "qwen4", "port": 8000, "bindDefault": "127.0.0.1", "networkHost": false },
+      "container": "paiton-qwen4-35b-{port}",
+      "launch": {
+        "script": "models/Qwen4-35B-A3B/run-qwen4-35b.sh",
+        "style": "args",
+        "portArg": "--port",
+        "listenArg": "--listen",
+        "apiKeyArg": "--api-key",
+        "imageEnv": "PAITON_Q4_IMAGE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6",
+        "detached": false
+      },
+      "flags": [
+        { "id": "weights", "arg": "--weights", "label": "Weight set", "values": ["3bit", "4bit", "3bit-lowrefusal", "4bit-lowrefusal"], "default": "3bit" },
+        { "id": "kvHost", "arg": "--kv-host", "label": "KV host", "values": ["fp8", "auto"], "note": "auto keeps a 3-bit KV cache on the card: up to 1,046,528 tokens per request" },
+        { "id": "exactPrefill", "arg": "--exact-prefill", "label": "Exact prefill", "bool": true, "note": "Exact output and the largest KV cache; slower prompt reading" },
+        { "id": "prefixCache", "arg": "--prefix-cache", "label": "Prefix cache", "bool": true },
+        { "id": "vision", "arg": "--vision", "label": "Vision (image input)", "bool": true },
+        { "id": "thinking", "arg": "--thinking", "label": "Thinking", "bool": true },
+        { "id": "gpu", "arg": "--gpu", "label": "GPUs", "text": "0", "note": "e.g. 0 or 0,1 (tensor parallel 2 on two R9700s)" }
+      ],
+      "capabilities": { "vision": true, "thinking": true, "tools": true, "contextMax": 499712 }
+    },
+    {
+      "id": "muse-glimmer-1.5-30b",
+      "name": "Muse-Glimmer-1.5-30B",
+      "family": "Muse-Glimmer",
+      "category": "chat",
+      "blurb": "Text, tools and reasoning on a single R9700. It thinks before it answers; 3-bit or 4-bit weights with Meta's drafter.",
+      "guide": "models/Muse-Glimmer-1.5-30B/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "208.6 tok/s weighted decode with thinking (3-bit, BetterBench)",
+        "262,144 tokens of context per request",
+        "KL to the 16-bit model: 0.055 (3-bit), 0.032 (4-bit)"
+      ],
+      "api": { "model": "glimmer", "port": 8000, "bindDefault": "127.0.0.1", "networkHost": false },
+      "container": "paiton-muse-glimmer-{port}",
+      "launch": {
+        "script": "models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh",
+        "style": "args",
+        "portArg": "--port",
+        "listenArg": "--listen",
+        "apiKeyArg": "--api-key",
+        "imageEnv": "PAITON_GLIMMER_IMAGE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261223-r1",
+        "detached": false
+      },
+      "flags": [
+        { "id": "weights", "arg": "--weights", "label": "Weight set", "values": ["3bit", "4bit"], "default": "3bit" },
+        { "id": "thinking", "arg": "--thinking", "label": "Thinking", "bool": true }
+      ],
+      "capabilities": { "vision": false, "thinking": true, "reasoningEffort": ["low", "medium", "high", "xhigh"], "tools": true, "contextMax": 262144 }
+    },
+    {
+      "id": "qwen38-27b",
+      "name": "Qwen3.8 27B",
+      "family": "Qwen3.8",
+      "category": "chat",
+      "blurb": "Chat and coding on a single R9700: the most accurate answers (MXFP4), a faster 3-bit set, and long-conversation profiles with prefix caching.",
+      "guide": "models/Qwen3.8-MXFP4-DFlash2/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "About 156 tok/s on the MXFP4 weights, about 180 tok/s on 3-bit",
+        "65K tokens per request; --mode long-kv4 reaches 262K",
+        "DFlash2 speculative decoding built in"
+      ],
+      "api": { "model": "Qwen3.8", "port": 18982, "bindDefault": "127.0.0.1", "networkHost": true },
+      "container": "paiton-qwen38",
+      "launch": {
+        "script": "models/Qwen3.8-MXFP4-DFlash2/run-rocm10.sh",
+        "style": "args",
+        "portArg": "--port",
+        "listenArg": "--host",
+        "nameArg": "--name",
+        "apiKeyArg": "--api-key",
+        "imageEnv": null,
+        "detached": true,
+        "detachArg": "--detach"
+      },
+      "flags": [
+        { "id": "weights", "arg": "--weights", "label": "Weights", "values": ["auto", "w3a4", "mxfp4"], "default": "auto" }
+      ],
+      "capabilities": { "vision": false, "thinking": true, "tools": true, "contextMax": 65536 }
+    },
+    {
+      "id": "qwen38-flash-next",
+      "name": "Qwen3.8 Flash Next",
+      "family": "Qwen3.8",
+      "category": "chat",
+      "blurb": "The larger model on two R9700s: about 287 tok/s on 3-bit with a 98K-token window; the 4-bit set matches the 16-bit model's task scores.",
+      "guide": "models/Qwen3.8-Flash-Next/README.md",
+      "hardware": "2x R9700 (tensor parallel 2)",
+      "highlights": [
+        "About 287 tok/s decode (3-bit), about 245 tok/s (4-bit)",
+        "98K-token window; 262K with --prefix-caching profiles",
+        "A repeated 200K-token prompt starts in under 1 s with prefix caching"
+      ],
+      "api": { "model": "Qwen3.8-Flash-Next", "port": 18982, "bindDefault": "127.0.0.1", "networkHost": true },
+      "container": "paiton-flashnext",
+      "launch": {
+        "script": "models/Qwen3.8-Flash-Next/run-flashnext.sh",
+        "style": "args",
+        "portArg": "--port",
+        "listenArg": "--host",
+        "nameArg": "--name",
+        "apiKeyArg": "--api-key",
+        "imageEnv": null,
+        "detached": true,
+        "detachArg": "--detach"
+      },
+      "flags": [
+        { "id": "mode", "arg": "--mode", "label": "Mode", "values": ["decode", "decode-nopf", "prefill-long", "4bit", "4bit-200k", "4bit-xl", "4bit-long", "4bit-cache"], "default": "decode" },
+        { "id": "prefixCaching", "arg": "--prefix-caching", "label": "Prefix caching", "bool": true }
+      ],
+      "capabilities": { "vision": false, "thinking": true, "tools": true, "contextMax": 98304 }
+    },
+    {
+      "id": "inkling-2-mini",
+      "name": "Inkling 2 Mini",
+      "family": "Inkling",
+      "category": "chat",
+      "blurb": "Chat, coding, tools and image input with the model's own output. 1,048,576 tokens of context per request; the default image also runs on 16 GB RX 9070 cards.",
+      "guide": "models/Inkling-2-Mini/README.md",
+      "hardware": "1x R9700 (32 GB); 16 GB RX 9070 XT / RX 9070 variants",
+      "highlights": [
+        "1,048,576 tokens per request",
+        "97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request)",
+        "Opt-in fast mode: --fast --fp8-prefill reads prompts at 5,891 to 9,206 tok/s"
+      ],
+      "api": { "model": "inkling-2-mini", "port": 8042, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-inkling-2-mini",
+      "launch": {
+        "script": "models/Inkling-2-Mini/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER",
+        "imageEnv": "PAITON_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "hfCacheEnv": "PAITON_HF_CACHE",
+        "defaultImage": null,
+        "note": "The launcher resolves the digest-pinned default image; --w3 (or PAITON_W3=1) selects the 3-bit image.",
+        "detached": false
+      },
+      "flags": [
+        { "id": "w3", "arg": "--w3", "label": "3-bit image (faster, 16 GB friendly)", "bool": true },
+        { "id": "fast", "arg": "--fast", "label": "Fast mode (fp8 prefill)", "bool": true },
+        { "id": "extendCache", "arg": "--extend-cache", "label": "Extended cache", "bool": true }
+      ],
+      "capabilities": { "vision": true, "thinking": true, "reasoningEffort": ["low", "medium", "high", "xhigh"], "tools": true, "contextMax": 1048576 }
+    },
+    {
+      "id": "gpt-oss-20b",
+      "name": "GPT-OSS-20B",
+      "family": "GPT-OSS",
+      "category": "chat",
+      "blurb": "Reasoning, coding, tools and structured outputs on a single R9700 (MXFP4 weights).",
+      "guide": "models/GPT-OSS-20B/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "Harmony reasoning: chain-of-thought is streamed separately",
+        "Structured outputs and tool calling"
+      ],
+      "api": { "model": "gpt-oss-20b", "port": 8020, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-gpt-oss",
+      "launch": {
+        "script": "models/GPT-OSS-20B/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER",
+        "imageEnv": "PAITON_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:gpt-oss-20b-mxfp4-rdna4-v1.0.0",
+        "detached": false
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": true, "reasoningEffort": ["low", "medium", "high"], "tools": true, "contextMax": 131072 }
+    },
+    {
+      "id": "qwen3-coder-30b",
+      "name": "Qwen3-Coder 30B A3B",
+      "family": "Qwen3-Coder",
+      "category": "chat",
+      "blurb": "Code generation, review, testing and tools on a single R9700. Paiton or stock mode, restartable container.",
+      "guide": "models/Qwen3-Coder-30B/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "Restartable: re-running the launcher starts the existing container again",
+        "--chat opens a terminal chat once the server is healthy"
+      ],
+      "api": { "model": "qwen3-coder", "port": 8010, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-qwen3-coder",
+      "launch": {
+        "script": "models/Qwen3-Coder-30B/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_HOST_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER_NAME",
+        "imageEnv": "PAITON_QWEN3_CODER_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:qwen3-coder-30b-awq-rdna4-v1.0.0",
+        "detached": true
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": false, "tools": true, "contextMax": 32768 }
+    },
+    {
+      "id": "ornith-1.5",
+      "name": "Ornith 1.5 35B A3B",
+      "family": "Ornith",
+      "category": "chat",
+      "blurb": "Chat with optional reasoning on a single R9700 (MXFP4 weights).",
+      "guide": "models/Ornith-1.5/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "Restartable container with a --chat terminal client",
+        "Optional reasoning mode"
+      ],
+      "api": { "model": "ornith", "port": 8000, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-ornith",
+      "launch": {
+        "script": "models/Ornith-1.5/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER_NAME",
+        "imageEnv": "PAITON_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:ornith15-mxfp4-rdna4-v1.0.0",
+        "detached": true
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": true, "tools": true, "contextMax": 32768 }
+    },
+    {
+      "id": "qwen38-neo-coder-max",
+      "name": "Qwen3.8 NEO CODER MAX 27B",
+      "family": "Qwen3.8",
+      "category": "chat",
+      "blurb": "Coding and visual chat on a single R9700; image tag pinned by digest.",
+      "guide": "models/Qwen3.8-NEO-CODER-MAX/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "Coding-focused Qwen3.8 27B build",
+        "Visual chat (image input)"
+      ],
+      "api": { "model": "qwen38-neo", "port": 8000, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-qwen38-neo",
+      "launch": {
+        "script": "models/Qwen3.8-NEO-CODER-MAX/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_NEO_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": null,
+        "imageEnv": "PAITON_NEO_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_NEO_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin@sha256:534287969135f581744ae481b578599468b0bf7ac9a4051b0941500e4c18da4d",
+        "detached": false
+      },
+      "flags": [],
+      "capabilities": { "vision": true, "thinking": false, "tools": true, "contextMax": 32768 }
+    },
+    {
+      "id": "minicpm5-2b",
+      "name": "MiniCPM5-2B",
+      "family": "MiniCPM",
+      "category": "chat",
+      "blurb": "The quick-start model: lightweight chat, coding and tools. One command starts it and checks your setup.",
+      "guide": "models/MiniCPM5-2B/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": [
+        "The shortest way to see Paiton work",
+        "Thinking can be toggled per request (enable_thinking)"
+      ],
+      "api": { "model": "minicpm5-2b", "port": 8036, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-minicpm5-2b",
+      "launch": {
+        "script": "models/MiniCPM5-2B/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER",
+        "imageEnv": "PAITON_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "hfCacheEnv": "PAITON_HF_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:minicpm5-2b-w4a16-rdna4-v1.0.0",
+        "detached": false
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": true, "thinkingKwargs": true, "tools": true, "contextMax": 8192 }
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi-K3.1-Pro",
+      "family": "Kimi",
+      "category": "chat",
+      "blurb": "Plain PyTorch community build of the 1.56 TB model for AMD Instinct (4x MI355X). Slow, one request at a time.",
+      "guide": "models/Kimi-K3.1-Pro/README.md",
+      "hardware": "4x MI355X (CDNA4)",
+      "highlights": [
+        "Community build; the optimized Paiton engine is not in this repository",
+        "One request at a time"
+      ],
+      "api": { "model": "kimi-k3.1-pro", "port": 8031, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-kimi31",
+      "launch": {
+        "script": "models/Kimi-K3.1-Pro/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_HOST_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER_NAME",
+        "imageEnv": "PAITON_KIMI31_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:kimi31pro-rocm10.1.0-pytorch2.13.0-cdna4-v1",
+        "detached": true
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": false, "tools": false, "contextMax": 131072 }
+    },
+    {
+      "id": "qwen38-qronos",
+      "name": "Qwen3.8 27B Qronos (legacy)",
+      "family": "Qwen3.8",
+      "category": "chat",
+      "legacy": true,
+      "blurb": "Earlier release of the Qwen3.8 27B guide, superseded by the Qwen3.8 27B entry above.",
+      "guide": "models/Qwen3.8/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "highlights": ["Superseded: use Qwen3.8 27B (Qwen3.8-MXFP4-DFlash2)"],
+      "api": { "model": "qwen38", "port": 8000, "bindDefault": "0.0.0.0", "networkHost": false },
+      "container": "paiton-qwen38",
+      "launch": {
+        "script": "models/Qwen3.8/serve-docker.sh",
+        "style": "env",
+        "portEnv": "PAITON_PORT",
+        "bindEnv": "PAITON_BIND",
+        "containerEnv": "PAITON_CONTAINER",
+        "imageEnv": "PAITON_IMAGE",
+        "apiKeyEnv": "PAITON_API_KEY",
+        "cacheEnv": "PAITON_CACHE",
+        "defaultImage": "ghcr.io/eliovp/paiton-vllm-plugin:qwen38-qronos-rdna4-v1.3.0",
+        "detached": false
+      },
+      "flags": [],
+      "capabilities": { "vision": false, "thinking": false, "tools": true, "contextMax": 32768 }
+    },
+    {
+      "id": "flux-2-klein",
+      "name": "FLUX.2 klein 4B",
+      "family": "FLUX",
+      "category": "image",
+      "blurb": "Text to image in about 1 s on an R9700, through ComfyUI or a simple web UI.",
+      "guide": "models/FLUX.2-klein/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/FLUX.2-klein/launch.sh",
+      "stopCommand": "bash models/FLUX.2-klein/launch.sh --stop",
+      "ports": [
+        { "port": 7861, "what": "Paiton API" },
+        { "port": 7862, "what": "Stock engine API" },
+        { "port": 8188, "what": "ComfyUI" },
+        { "port": 7860, "what": "Simple UI (with --ui simple)" }
+      ]
+    },
+    {
+      "id": "qwen-image-2.1",
+      "name": "Qwen-Image-2.1",
+      "family": "Qwen-Image",
+      "category": "image",
+      "blurb": "Image generation and editing through an API or CLI.",
+      "guide": "models/Qwen-Image-2.1/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/Qwen-Image-2.1/serve-docker.sh",
+      "stopCommand": "docker stop paiton-qwen-image21",
+      "ports": [{ "port": 8191, "what": "Image API" }]
+    },
+    {
+      "id": "minimax-h3-image",
+      "name": "MiniMax-H3-Image",
+      "family": "MiniMax-H3",
+      "category": "image",
+      "blurb": "Text to image and editing with reference images, 4 to 16 MP, through an API or CLI.",
+      "guide": "models/MiniMax-H3-Image/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/MiniMax-H3-Image/launch.sh",
+      "stopCommand": "bash models/MiniMax-H3-Image/run.sh stop",
+      "ports": [{ "port": 30000, "what": "Image API (bind 127.0.0.1 by default)" }]
+    },
+    {
+      "id": "minimax-h3",
+      "name": "MiniMax H3",
+      "family": "MiniMax-H3",
+      "category": "video",
+      "blurb": "Video with stereo audio from image and video references, through an API, CLI or ComfyUI node.",
+      "guide": "models/MiniMax-H3/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/MiniMax-H3/launch.sh",
+      "stopCommand": "bash models/MiniMax-H3/launch.sh --stop",
+      "ports": [
+        { "port": 8190, "what": "ComfyUI (bind 127.0.0.1 by default)" },
+        { "port": 30000, "what": "Video API" }
+      ]
+    },
+    {
+      "id": "ltx-2.5",
+      "name": "LTX-2.5",
+      "family": "LTX",
+      "category": "video",
+      "blurb": "Text or image to video with audio, 704p and 1080p, through an API or CLI.",
+      "guide": "models/LTX-2.5/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/LTX-2.5/launch.sh",
+      "stopCommand": "bash models/LTX-2.5/run.sh stop",
+      "ports": [{ "port": 30000, "what": "Video API (bind 127.0.0.1 by default)" }]
+    },
+    {
+      "id": "wan2.2",
+      "name": "Wan2.2 TI2V-5B",
+      "family": "Wan",
+      "category": "video",
+      "blurb": "Text or image to silent video through ComfyUI.",
+      "guide": "models/Wan2.2/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/Wan2.2/launch.sh",
+      "stopCommand": "bash models/Wan2.2/launch.sh --stop",
+      "ports": [{ "port": 8192, "what": "ComfyUI" }]
+    },
+    {
+      "id": "fast-wan",
+      "name": "FastWan FullAttn 5B",
+      "family": "Wan",
+      "category": "video",
+      "blurb": "Text to silent video through ComfyUI (FastWan preset).",
+      "guide": "models/FastWan/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/FastWan/launch.sh",
+      "stopCommand": "bash models/FastWan/launch.sh --stop",
+      "ports": [{ "port": 8192, "what": "ComfyUI" }]
+    },
+    {
+      "id": "idol",
+      "name": "Idol",
+      "family": "Idol",
+      "category": "3d",
+      "blurb": "One image to a 3D Gaussian splat (.ply) in about 16 s, through a CLI.",
+      "guide": "models/Idol/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "See the Idol guide for the CLI command."
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting (preview)",
+      "family": "Meeting",
+      "category": "tools",
+      "blurb": "Transcripts, speaker labels and timestamped notes from recordings (batch, no server).",
+      "guide": "models/Meeting/README.md",
+      "hardware": "1x R9700 (32 GB)",
+      "command": "bash models/Meeting/run-docker.sh"
+    }
+  ]
+}

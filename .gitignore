@@ -11,3 +11,6 @@ dist/
 # Model weights and runtime caches created by the model guides
 model-cache/
 runtime-cache/
+
+# The Strata GUI clone used as the design reference for dashboard/ (not part of this repo)
+Strata/
