@@ -40,7 +40,7 @@ function Tile({ icon, label, value, unit, sub }: { icon: string; label: string; 
 function ServerCard({ projection }: { projection: ServerProjection }) {
   const phaseTone = projection.phase === 'generating' ? 'accent' : projection.phase === 'idle' ? 'ok' : 'info';
   return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
       <div className="row" style={{ gap: 8 }}>
         <span style={{ fontWeight: 650, flex: 1 }}>{projection.name}</span>
         <Badge tone={phaseTone as 'accent' | 'ok' | 'info'}>{projection.phase}</Badge>
@@ -50,15 +50,13 @@ function ServerCard({ projection }: { projection: ServerProjection }) {
         <span className="small muted">queue</span>
         <span className="small num">{projection.running ?? '—'} running · {projection.waiting ?? '—'} waiting</span>
       </div>
-      {projection.decodeTps !== null || projection.prefillTps !== null ? (
-        <div className="row wrap" style={{ gap: 12 }}>
-          <span className="small muted">speed</span>
-          <span className="small num">
-            {projection.decodeTps !== null ? `${projection.decodeTps.toFixed(1)} t/s decode` : '—'}
-            {projection.prefillTps !== null ? ` · ${humanNumber(projection.prefillTps)} t/s prefill` : ''}
-          </span>
-        </div>
-      ) : null}
+      <div className="row wrap" style={{ gap: 12 }}>
+        <span className="small muted">speed</span>
+        <span className="small num">
+          {projection.decodeTps !== null ? `${projection.decodeTps.toFixed(1)} t/s decode` : '— t/s decode'}
+          {` · ${projection.prefillTps !== null ? `${humanNumber(projection.prefillTps)} t/s prefill` : '— t/s prefill'}`}
+        </span>
+      </div>
       <div className="row wrap" style={{ gap: 12 }}>
         <span className="small muted">KV cache</span>
         <span className="small num">{projection.kvCachePct !== null ? `${projection.kvCachePct.toFixed(1)}%` : '—'}</span>
@@ -127,7 +125,7 @@ export function MonitorScreen() {
         </div>
       ) : null}
 
-      <div className="grid cols-2" style={{ alignItems: 'start' }}>
+      <div className="grid cols-2">
         <div className="card stat-card" style={{ gap: 12 }}>
           <div>
             <span className="stat-label">Decode</span>
