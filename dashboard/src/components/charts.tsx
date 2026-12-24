@@ -1,41 +1,4 @@
-/** Tiny SVG charts for the Monitor screen: an arc gauge and a sparkline. */
-
-export function Gauge({ value, max = 100, label, unit, tone }: {
-  value: number | null;
-  max?: number;
-  label: string;
-  unit: string;
-  tone?: string;
-}) {
-  const pct = value === null ? 0 : Math.max(0, Math.min(1, value / max));
-  const radius = 34;
-  const circumference = 2 * Math.PI * radius;
-  const sweep = 0.75; // 270° arc
-  const dash = circumference * sweep * pct;
-  const color = tone ?? (pct > 0.85 ? 'var(--pd-danger)' : pct > 0.6 ? 'var(--pd-warn)' : 'var(--pd-accent)');
-
-  return (
-    <div className="row" style={{ gap: 10 }}>
-      <svg width="84" height="84" viewBox="0 0 84 84" aria-label={`${label}: ${value ?? '—'}${unit}`}>
-        <circle cx="42" cy="42" r={radius} fill="none" stroke="var(--pd-surface-3)" strokeWidth="8"
-          strokeDasharray={`${circumference * sweep} ${circumference}`} strokeLinecap="round"
-          transform="rotate(135 42 42)" />
-        <circle cx="42" cy="42" r={radius} fill="none" stroke={value === null ? 'var(--pd-line-strong)' : color} strokeWidth="8"
-          strokeDasharray={`${dash} ${circumference}`} strokeLinecap="round"
-          transform="rotate(135 42 42)" style={{ transition: 'stroke-dasharray 300ms ease' }} />
-        <text x="42" y="40" textAnchor="middle" fontSize="15" fontWeight="700" fill="var(--pd-ink)" fontFamily="var(--pd-font)">
-          {value === null ? '—' : Math.round(value)}
-        </text>
-        <text x="42" y="54" textAnchor="middle" fontSize="9" fill="var(--pd-ink-faint)" fontFamily="var(--pd-font)">
-          {unit}
-        </text>
-      </svg>
-      <div className="col" style={{ gap: 2 }}>
-        <span className="stat-label">{label}</span>
-      </div>
-    </div>
-  );
-}
+/** Tiny SVG charts for the Monitor screen: a sparkline. */
 
 export function Sparkline({ values, width = 220, height = 44, color = 'var(--pd-accent)', max }: {
   values: (number | null)[];

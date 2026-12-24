@@ -646,17 +646,6 @@ code, pre, .mono { font-family: var(--pd-mono); }
 
 /* ---------------------------------------------------------------- monitor */
 
-.gauge-row { display: flex; flex-wrap: wrap; gap: 14px; }
-
-.gauge-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  min-width: 240px;
-  flex: 1;
-}
-
 .stat-card { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; }
 
 .stat-label { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pd-ink-faint); }
@@ -664,6 +653,20 @@ code, pre, .mono { font-family: var(--pd-mono); }
 .stat-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 
 .stat-unit { font-size: 12px; color: var(--pd-ink-faint); font-weight: 500; }
+
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+
+.tile { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+
+.tile-head { display: flex; align-items: center; gap: 6px; color: var(--pd-ink-faint); }
+
+.tile-label { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+
+.tile-value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+
+.tile-unit { font-size: 12px; color: var(--pd-ink-faint); font-weight: 500; }
+
+.tile-sub { font-size: 11.5px; color: var(--pd-ink-faint); line-height: 1.5; }
 
 /* ---------------------------------------------------------------- logs and code */
 

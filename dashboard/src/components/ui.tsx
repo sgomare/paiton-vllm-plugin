@@ -31,6 +31,8 @@ const PATHS: Record<string, string> = {
   send: 'M4 12h14m0 0-6-6m6 6-6 6',
   logs: 'M5 5h14M5 10h14M5 15h9M5 20h5',
   spark: 'M12 2v4m0 12v4M2 12h4m12 0h4M5 5l2.8 2.8m8.4 8.4L19 19M19 5l-2.8 2.8M7.8 16.2 5 19',
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  disk: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
 };
 
 export function Icon({ name, size = 17 }: { name: keyof typeof PATHS | string; size?: number }) {

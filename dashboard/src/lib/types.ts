@@ -92,6 +92,22 @@ export interface GpuReading {
   vramTotalGb: number | null;
   tempC: number | null;
   powerW: number | null;
+  powerLimitW: number | null;
+  pcieGen: number | null;
+  pcieWidth: number | null;
+  pcieGenMax: number | null;
+  pcieWidthMax: number | null;
+}
+
+export interface SystemReading {
+  cpuLoadPct: number | null;
+  cpuModel: string | null;
+  cpuCores: number | null;
+  cpuThreads: number | null;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  diskReadMbs: number | null;
+  diskWriteMbs: number | null;
 }
 
 export interface Hardware {
@@ -99,6 +115,7 @@ export interface Hardware {
   error?: string | null;
   probedAt?: number;
   gpus: GpuReading[];
+  system?: SystemReading | null;
 }
 
 export type Phase = 'idle' | 'generating' | 'starting' | 'stopped';

@@ -7,6 +7,7 @@
  */
 import { run } from './util.mjs';
 import { probeServer } from './proxy.mjs';
+import { createSystemSampler, pcieLink } from './hardware.mjs';
 
 const HISTORY_MAX = 60;
 const REQUESTS_MAX = 60;
@@ -29,20 +30,155 @@ function parseRocmSmi(text) {
     return gpus.get(index);
   };
   let match;
-  const reUse = /GPU\[(\d+)\]\s*:\s*GPU use \(%\):\s*([\d.]+)/g;
+  // Classic rocm-smi layout ("GPU[0] : GPU use (%): 42"), tolerant about spacing/colons.
+  const reUse = /GPU\[(\d+)\]\s*:?\s*GPU use[^:]*:\s*([\d.]+)/g;
   while ((match = reUse.exec(text))) gpu(Number(match[1])).utilizationPct = Number(match[2]);
-  const reVramUsed = /GPU\[(\d+)\]\s*:\s*VRAM Total Used Memory \(B\):\s*(\d+)/g;
+  const reVramUsed = /GPU\[(\d+)\]\s*:?\s*VRAM Total Used Memory[^:]*\(B\):\s*(\d+)/g;
   while ((match = reVramUsed.exec(text))) gpu(Number(match[1])).vramUsedGb = Number(match[2]) / 1024 ** 3;
-  const reVramTotal = /GPU\[(\d+)\]\s*:\s*VRAM Total Memory \(B\):\s*(\d+)/g;
+  const reVramTotal = /GPU\[(\d+)\]\s*:?\s*VRAM Total Memory[^:]*\(B\):\s*(\d+)/g;
   while ((match = reVramTotal.exec(text))) gpu(Number(match[1])).vramTotalGb = Number(match[2]) / 1024 ** 3;
-  const reTemp = /GPU\[(\d+)\]\s*:\s*Temperature \(Sensor edge\) \(C\):\s*([\d.]+)/g;
+  const reTemp = /GPU\[(\d+)\]\s*:?\s*Temperature[^:]*\(C\):\s*([\d.]+)/g;
   while ((match = reTemp.exec(text))) gpu(Number(match[1])).tempC = Number(match[2]);
-  const rePower = /GPU\[(\d+)\]\s*:\s*Average Graphics Package Power \(W\):\s*([\d.]+)/g;
+  const rePower = /GPU\[(\d+)\]\s*:?\s*[^\n:]*Power[^\n:]*\(W\):\s*([\d.]+)/g;
   while ((match = rePower.exec(text))) gpu(Number(match[1])).powerW = Number(match[2]);
   const reName = /Card (?:series|model):\s*(.+)/;
   const nameMatch = reName.exec(text);
   if (nameMatch) for (const entry of gpus.values()) entry.name = entry.name ?? nameMatch[1].trim();
   return [...gpus.values()];
+}
+
+// Where rocm-smi might live. Services and non-login shells often miss /opt/rocm/bin,
+// and PAITON_ROCM_SMI overrides everything for unusual installs.
+const ROCM_SMI_CANDIDATES = [
+  process.env.PAITON_ROCM_SMI,
+  'rocm-smi',
+  '/opt/rocm/bin/rocm-smi',
+  '/usr/bin/rocm-smi',
+  '/usr/local/bin/rocm-smi',
+].filter((entry) => Boolean(entry));
+
+// amd-smi is the ROCm 6.1+ replacement for rocm-smi; same candidate dance.
+const AMD_SMI_CANDIDATES = [
+  process.env.PAITON_AMD_SMI,
+  'amd-smi',
+  '/opt/rocm/bin/amd-smi',
+  '/usr/bin/amd-smi',
+  '/usr/local/bin/amd-smi',
+].filter((entry) => Boolean(entry));
+
+const UNIT_TOKEN = /^(W|°C|C|%|MHz|MB|GB|TB|B|ns|ms|s)$/;
+
+/**
+ * `amd-smi monitor` prints one row per GPU under a dynamic header, e.g.:
+ *   GPU XCP POWER GPU_T MEM_T GFX_CLK GFX% MEM% ENC% DEC% VRAM_USAGE
+ *   0 0 183 W 49 °C 48 °C 1427 MHz 0 % 0 % N/A 0 % 0.3/192.0 GB
+ * APUs label the last column GTT_USAGE instead. Units may ride as separate tokens,
+ * used/total pairs may split across tokens ("0.5/ 48.0 GB"), and N/A stays null.
+ */
+export function parseAmdSmiMonitor(text) {
+  const gpus = new Map();
+  let header = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (header === null) {
+      if (/^GPU(\s|$)/.test(line) && /(VRAM_USAGE|GTT_USAGE|GFX%|POWER)/.test(line)) header = line.split(/\s+/);
+      continue;
+    }
+    if (!/^\d+(\s|$)/.test(line)) continue;
+    const tokens = line.split(/\s+/);
+    const index = Number(tokens[0]);
+    const entry = gpus.get(index) ?? {
+      index, name: null, utilizationPct: null, vramUsedGb: null, vramTotalGb: null,
+      tempC: null, powerW: null, powerLimitW: null, pcieGen: null, pcieWidth: null, pcieGenMax: null, pcieWidthMax: null,
+    };
+    // Walk the tokens after the index, pairing each value with a following unit token.
+    const values = [];
+    let i = 1;
+    while (i < tokens.length) {
+      const pair = /^(-?[\d.]+)\/\s*([\d.]+)?$/.exec(tokens[i]);
+      if (pair) {
+        // used/total: the total sits in this token or the next one, the unit after that
+        let total = pair[2] !== undefined ? Number(pair[2]) : null;
+        let unit = '';
+        i += 1;
+        if (total === null && i < tokens.length && /^[\d.]+$/.test(tokens[i])) { total = Number(tokens[i]); i += 1; }
+        if (i < tokens.length && UNIT_TOKEN.test(tokens[i])) { unit = tokens[i]; i += 1; }
+        values.push({ used: Number(pair[1]), total, unit });
+        continue;
+      }
+      const match = /^(-?[\d.]+)([A-Za-z°%µ]*)$/.exec(tokens[i]);
+      if (match) {
+        let unit = match[2];
+        i += 1;
+        if (!unit && i < tokens.length && UNIT_TOKEN.test(tokens[i])) { unit = tokens[i]; i += 1; }
+        values.push({ value: Number(match[1]), unit });
+        continue;
+      }
+      values.push(null); // N/A or anything else: keep the column alignment
+      i += 1;
+    }
+    const toGb = (value, unit) => (unit === 'GB' ? value : unit === 'TB' ? value * 1024 : unit === 'MB' ? value / 1024 : value);
+    header.forEach((columnName, position) => {
+      if (position === 0) return; // the GPU index column
+      const value = values[position - 1];
+      if (!value) return;
+      switch (columnName) {
+        case 'POWER': if (value.value !== undefined) entry.powerW = value.value; break;
+        case 'GPU_T': case 'TEMP': if (value.value !== undefined) entry.tempC = value.value; break;
+        case 'GFX%': case 'GPU%': if (value.value !== undefined) entry.utilizationPct = value.value; break;
+        case 'VRAM_USAGE': case 'GTT_USAGE':
+          entry.vramUsedGb = toGb(value.used, value.unit);
+          if (value.total !== null) entry.vramTotalGb = toGb(value.total, value.unit);
+          break;
+        case 'VRAM_USED': if (value.value !== undefined) entry.vramUsedGb = toGb(value.value, value.unit); break;
+        case 'VRAM_TOTAL': if (value.value !== undefined) entry.vramTotalGb = toGb(value.value, value.unit); break;
+        default: break;
+      }
+    });
+    gpus.set(index, entry);
+  }
+  return [...gpus.values()];
+}
+
+/**
+ * `amd-smi static` has one block per GPU ("GPU: 0"): MARKET_NAME, the VRAM section's
+ * SIZE, the power limit and the PCI address. Names and limits are cached by the caller
+ * because the command is heavy; the PCI address feeds the sysfs PCIe link probe.
+ */
+export function parseAmdSmiStatic(text) {
+  const names = new Map();
+  let current = null;
+  let inVram = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const gpuHeader = /^GPU:\s*(\d+)$/.exec(line);
+    if (gpuHeader) {
+      current = Number(gpuHeader[1]);
+      if (!names.has(current)) names.set(current, { name: null, vramTotalGb: null, powerLimitW: null, bdf: null });
+      inVram = false;
+      continue;
+    }
+    if (current === null) continue;
+    if (/^VRAM:/.test(line)) { inVram = true; continue; }
+    if (/^[A-Z][A-Z_0-9]*:$/.test(line)) inVram = false; // any other section ends VRAM
+    const entry = names.get(current);
+    const market = /^MARKET_NAME:\s*(.+)$/.exec(line);
+    if (market) entry.name = market[1].trim();
+    const power = /^MAX_POWER_LIMIT:\s*([\d.]+)\s*W$/.exec(line);
+    if (power && entry.powerLimitW === null) entry.powerLimitW = Number(power[1]);
+    const bdf = /^BDF:\s*([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.\d)$/.exec(line);
+    if (bdf && entry.bdf === null) entry.bdf = bdf[1];
+    if (inVram) {
+      const size = /^SIZE:\s*([\d.]+)\s*(MB|GB|TB)$/.exec(line);
+      if (size) {
+        entry.vramTotalGb = size[2] === 'GB' ? Number(size[1])
+          : size[2] === 'TB' ? Number(size[1]) * 1024
+          : Number(size[1]) / 1024;
+      }
+    }
+  }
+  return names;
 }
 
 export function createMonitor({ catalog, supervisor, hub, turns }) {
@@ -53,19 +189,84 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
   let hardwareAt = 0;
   let hardwareError = null;
   let timer = null;
+  const sampler = createSystemSampler();
+
+  // `amd-smi static` is heavy, so names, limits and PCI addresses are probed at most
+  // once a minute and cached; the PCIe link itself is read from sysfs every probe.
+  const staticCache = { binary: null, at: 0, info: new Map() };
+
+  function fillStatic(binary, gpus) {
+    const apply = (info) => {
+      for (const entry of gpus) {
+        const facts = info.get(entry.index);
+        if (!facts) continue;
+        if (facts.name) entry.name = facts.name;
+        if (facts.vramTotalGb !== null && entry.vramTotalGb === null) entry.vramTotalGb = facts.vramTotalGb;
+        if (facts.powerLimitW !== null) entry.powerLimitW = facts.powerLimitW;
+        const link = pcieLink(facts.bdf);
+        if (link) {
+          entry.pcieGen = link.pcieGen;
+          entry.pcieWidth = link.pcieWidth;
+          entry.pcieGenMax = link.pcieGenMax;
+          entry.pcieWidthMax = link.pcieWidthMax;
+        }
+      }
+    };
+    if (staticCache.binary === binary && Date.now() - staticCache.at < 60000) {
+      apply(staticCache.info);
+      return;
+    }
+    const result = run(binary, ['static'], { timeoutMs: 8000 });
+    if (result.code === 0 && result.stdout.trim()) {
+      const info = parseAmdSmiStatic(result.stdout);
+      staticCache.binary = binary;
+      staticCache.at = Date.now();
+      staticCache.info = info;
+      apply(info);
+    }
+  }
 
   async function probeHardware() {
     const now = Date.now();
     if (now - hardwareAt < HARDWARE_MS) return;
     hardwareAt = now;
-    const result = run('rocm-smi', ['--showuse', '--showmeminfo', 'vram', '--showtemp', '--showpower', '--showproductname'], { timeoutMs: 6000 });
-    if (result.code !== 0 || !result.stdout) {
-      hardware = null;
-      hardwareError = result.error ?? 'rocm-smi is not available on this host';
-      return;
+    const failures = [];
+    const firstLine = (text) => (text || '').trim().split('\n')[0] || 'no output';
+    const snippet = (text) => text.trim().split('\n').slice(0, 5).join(' | ').slice(0, 220);
+
+    // 1) rocm-smi (classic layout)
+    const rocmArgs = ['--showuse', '--showmeminfo', 'vram', '--showtemp', '--showpower', '--showproductname'];
+    for (const binary of ROCM_SMI_CANDIDATES) {
+      const result = run(binary, rocmArgs, { timeoutMs: 6000 });
+      if (result.error) { failures.push(`${binary}: ${result.error}`); continue; }
+      if (result.code !== 0) { failures.push(`${binary}: exit ${result.code} — ${firstLine(result.stderr || result.stdout)}`); continue; }
+      if (!result.stdout.trim()) { failures.push(`${binary}: ran but printed nothing`); continue; }
+      const gpus = parseRocmSmi(result.stdout);
+      if (gpus.length > 0) {
+        hardware = { source: binary, probedAt: now, gpus };
+        hardwareError = null;
+        return;
+      }
+      failures.push(`${binary}: ran but no GPU readings were recognised. Output starts: ${snippet(result.stdout)}`);
     }
-    hardwareError = null;
-    hardware = { source: 'rocm-smi', probedAt: now, gpus: parseRocmSmi(result.stdout) };
+
+    // 2) amd-smi (ROCm 6.1+ replacement for rocm-smi)
+    for (const binary of AMD_SMI_CANDIDATES) {
+      const result = run(binary, ['monitor'], { timeoutMs: 6000 });
+      if (result.error) { failures.push(`${binary}: ${result.error}`); continue; }
+      if (result.code !== 0) { failures.push(`${binary} monitor: exit ${result.code} — ${firstLine(result.stderr || result.stdout)}`); continue; }
+      const gpus = parseAmdSmiMonitor(result.stdout);
+      if (gpus.length > 0) {
+        fillStatic(binary, gpus);
+        hardware = { source: binary, probedAt: now, gpus };
+        hardwareError = null;
+        return;
+      }
+      failures.push(`${binary} monitor: no rows recognised. Output starts: ${snippet(result.stdout)}`);
+    }
+
+    hardware = null;
+    hardwareError = `no GPU sensor tool available (tried: ${failures.join('; ')})`;
   }
 
   async function probeServerMetrics(server, apiKey) {
@@ -89,6 +290,7 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
 
   async function snapshot() {
     await probeHardware();
+    const system = sampler();
     const servers = supervisor.list();
     const activeByServer = new Map();
     for (const turn of turns.active()) {
@@ -135,7 +337,9 @@ export function createMonitor({ catalog, supervisor, hub, turns }) {
       at: Date.now(),
       docker: { available: supervisor.dockerAvailable().available, error: supervisor.dockerAvailable().error },
       servers: projections,
-      hardware: hardwareError ? { source: null, error: hardwareError, gpus: [] } : (hardware ?? { source: null, gpus: [] }),
+      hardware: hardwareError
+        ? { source: null, error: hardwareError, gpus: [], system }
+        : { ...(hardware ?? { source: null, gpus: [] }), system },
       totals: {
         ...totals,
         avgTps: totals.requests > 0 ? Number((totals.tokensOut / Math.max(1, requests.reduce((sum, entry) => sum + (entry.durationMs ?? 0) / 1000, 0))).toFixed(1)) : null,

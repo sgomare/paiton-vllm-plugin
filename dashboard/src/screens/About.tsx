@@ -67,7 +67,8 @@ export function AboutScreen() {
           <div className="row" style={{ gap: 8 }}>
             <Icon name="monitor" size={14} />
             <span><strong>Monitor</strong> — queue and KV-cache numbers come from each server's
-              <span className="mono"> /metrics</span>; GPU sensors come from <span className="mono">rocm-smi</span>;
+              <span className="mono"> /metrics</span>; GPU sensors come from <span className="mono">rocm-smi</span> or
+              <span className="mono"> amd-smi</span>, host counters from <span className="mono">/proc</span>;
               tokens per second and time-to-first-token are measured by the host during chat turns.</span>
           </div>
           <div className="row" style={{ gap: 8 }}>

@@ -1,12 +1,13 @@
 /**
- * The monitor screen: GPU sensors (rocm-smi), vLLM queue and KV-cache metrics from the running
- * servers, host-measured chat totals and the recent request log. The same "server numbers win,
- * host sensors fill gaps" merge Strata's dashboard uses.
+ * The monitor screen: Strata-style metric tiles for the GPUs (load, VRAM, temp, power)
+ * and the host (PCIe, CPU, disk, RAM), plus vLLM queue and KV-cache metrics from the
+ * running servers, host-measured chat totals and the recent request log. The same
+ * "server numbers win, host sensors fill gaps" merge Strata's dashboard uses.
  */
-import { Gauge, Sparkline } from '../components/charts';
+import { Sparkline } from '../components/charts';
 import { Badge, Empty, Icon, Notice } from '../components/ui';
 import { useStore } from '../lib/store';
-import type { MonitorSnapshot, ServerProjection } from '../lib/types';
+import type { GpuReading, ServerProjection } from '../lib/types';
 import { humanDuration, humanNumber, timeOfDay } from './format';
 
 function StatCard({ label, value, unit }: { label: string; value: string; unit?: string }) {
@@ -18,28 +19,19 @@ function StatCard({ label, value, unit }: { label: string; value: string; unit?:
   );
 }
 
-function GpuCard({ gpu }: { gpu: MonitorSnapshot['hardware']['gpus'][number] }) {
-  const vramPct = gpu.vramUsedGb !== null && gpu.vramTotalGb
-    ? (gpu.vramUsedGb / gpu.vramTotalGb) * 100 : null;
+/** One Strata-style metric tile: icon + label, big value, and a per-reading sub line. */
+function Tile({ icon, label, value, unit, sub }: { icon: string; label: string; value: string; unit?: string | null; sub?: string | null }) {
   return (
-    <div className="card gauge-card">
-      <Gauge value={gpu.utilizationPct} label={gpu.name ?? `GPU ${gpu.index}`} unit="% use" />
-      <div className="col" style={{ gap: 6, flex: 1 }}>
-        <div className="row" style={{ gap: 6 }}>
-          <Icon name="memory" size={14} />
-          <span className="small num">
-            {gpu.vramUsedGb !== null ? gpu.vramUsedGb.toFixed(1) : '—'}
-            {gpu.vramTotalGb !== null ? ` / ${gpu.vramTotalGb.toFixed(0)} GB` : ''}
-          </span>
-          {vramPct !== null ? <Badge tone={vramPct > 90 ? 'danger' : vramPct > 70 ? 'warn' : undefined}>{vramPct.toFixed(0)}% VRAM</Badge> : null}
-        </div>
-        <div className="row" style={{ gap: 6 }}>
-          <Icon name="temperature" size={14} />
-          <span className="small num">{gpu.tempC !== null ? `${gpu.tempC.toFixed(0)} °C` : '—'}</span>
-          <Icon name="power" size={14} />
-          <span className="small num">{gpu.powerW !== null ? `${gpu.powerW.toFixed(0)} W` : '—'}</span>
-        </div>
+    <div className="card tile">
+      <div className="tile-head">
+        <Icon name={icon} size={14} />
+        <span className="tile-label">{label}</span>
       </div>
+      <div className="tile-value">
+        {value}
+        {unit ? <span className="tile-unit"> {unit}</span> : null}
+      </div>
+      {sub ? <div className="tile-sub">{sub}</div> : null}
     </div>
   );
 }
@@ -83,14 +75,42 @@ export function MonitorScreen() {
   }
 
   const gpus = monitor.hardware.gpus ?? [];
+  const system = monitor.hardware.system ?? null;
   const history = monitor.history;
+
+  // Strata's tile pattern: an aggregate value on top, the per-GPU reading under it.
+  const picked = <T,>(pick: (gpu: GpuReading) => T | null): T[] =>
+    gpus.map(pick).filter((value): value is T => value !== null);
+  const sum = (pick: (gpu: GpuReading) => number | null) => {
+    const values = picked(pick);
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const mean = (pick: (gpu: GpuReading) => number | null) => {
+    const values = picked(pick);
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  };
+  const hottest = (pick: (gpu: GpuReading) => number | null) => {
+    const values = picked(pick);
+    return values.length ? Math.max(...values) : null;
+  };
+  const perGpu = (render: (gpu: GpuReading) => string) =>
+    gpus.map((gpu) => `GPU ${gpu.index} ${render(gpu)}`).join(' · ');
+  const pct = (value: number | null) => (value === null ? '—' : `${Math.round(value)}%`);
+  const vramUsed = sum((gpu) => gpu.vramUsedGb);
+  const vramTotal = sum((gpu) => gpu.vramTotalGb);
+  const gpuTemp = hottest((gpu) => gpu.tempC);
+  const gpuPower = sum((gpu) => gpu.powerW);
+  const pcieGpu = gpus.filter((gpu) => gpu.pcieGen !== null).sort((a, b) => (b.pcieGen ?? 0) - (a.pcieGen ?? 0))[0] ?? null;
+  const cpuLoad = system?.cpuLoadPct ?? null;
+  const diskRead = system?.diskReadMbs ?? null;
+  const diskWrite = system?.diskWriteMbs ?? null;
 
   return (
     <div className="page page-wide">
       {monitor.hardware.source === null ? (
         <div style={{ marginBottom: 14 }}>
           <Notice>
-            No GPU sensors: {monitor.hardware.error ?? 'rocm-smi is not available on this host'}.
+            No GPU sensors: {monitor.hardware.error ?? 'neither rocm-smi nor amd-smi is available on this host'}.
             vLLM numbers below still come from the running servers.
           </Notice>
         </div>
@@ -98,15 +118,64 @@ export function MonitorScreen() {
 
       <div className="section-head">
         <span className="section-title">GPUs</span>
-        <span className="section-sub">rocm-smi, sampled every 5 s</span>
+        <span className="section-sub">{monitor.hardware.source ?? 'GPU sensors'}, sampled every 5 s</span>
       </div>
       {gpus.length === 0 ? (
-        <div className="card"><Empty icon="cpu" title="No AMD GPU detected">The dashboard runs on the machine that hosts the launchers; rocm-smi reports its cards.</Empty></div>
+        <div className="card"><Empty icon="cpu" title="No AMD GPU detected">The dashboard runs on the machine that hosts the launchers; rocm-smi or amd-smi reports its cards.</Empty></div>
       ) : (
-        <div className="gauge-row">
-          {gpus.map((gpu) => <GpuCard key={gpu.index} gpu={gpu} />)}
+        <div className="tile-grid">
+          <Tile icon="spark" label="GPU load" value={pct(mean((gpu) => gpu.utilizationPct))} sub={perGpu((gpu) => pct(gpu.utilizationPct))} />
+          <Tile
+            icon="memory"
+            label="VRAM"
+            value={vramUsed === null ? '—' : vramUsed.toFixed(1)}
+            unit={vramTotal === null ? 'GB' : `/ ${vramTotal.toFixed(0)} GB`}
+            sub={perGpu((gpu) => (gpu.vramUsedGb === null ? '—' : `${gpu.vramUsedGb.toFixed(1)} GB`))}
+          />
+          <Tile icon="temperature" label="GPU temp" value={gpuTemp === null ? '—' : gpuTemp.toFixed(0)} unit={gpuTemp === null ? null : '°C'} sub={perGpu((gpu) => `${gpu.tempC === null ? '—' : gpu.tempC.toFixed(0)}°`)} />
+          <Tile
+            icon="power"
+            label="Power"
+            value={gpuPower === null ? '—' : gpuPower.toFixed(0)}
+            unit={gpuPower === null ? null : 'W'}
+            sub={perGpu((gpu) => (gpu.powerW === null ? '—' : `${gpu.powerW.toFixed(0)} W${gpu.powerLimitW !== null ? ` of ${gpu.powerLimitW.toFixed(0)} W limit` : ''}`))}
+          />
         </div>
       )}
+
+      <div className="section-head">
+        <span className="section-title">Host</span>
+        <span className="section-sub">this machine, sampled every second</span>
+      </div>
+      <div className="tile-grid">
+        <Tile
+          icon="link"
+          label="PCIe"
+          value={pcieGpu ? `Gen${pcieGpu.pcieGen}` : '—'}
+          unit={pcieGpu ? `x${pcieGpu.pcieWidth}` : null}
+          sub={gpus.length ? perGpu((gpu) => (gpu.pcieGen === null ? '—' : `Gen${gpu.pcieGen} x${gpu.pcieWidth}${gpu.pcieWidthMax !== null ? ` of x${gpu.pcieWidthMax}` : ''}`)) : null}
+        />
+        <Tile
+          icon="cpu"
+          label="CPU"
+          value={cpuLoad === null ? '—' : `${cpuLoad}%`}
+          unit={cpuLoad === null ? null : '%'}
+          sub={system ? `${system.cpuCores ?? '?'} cores · ${system.cpuThreads} threads` : null}
+        />
+        <Tile
+          icon="disk"
+          label="Disk read"
+          value={diskRead === null ? '—' : diskRead.toFixed(1)}
+          unit={diskRead === null ? null : 'MB/s'}
+          sub={diskWrite === null ? null : `write ${diskWrite.toFixed(1)} MB/s`}
+        />
+        <Tile
+          icon="memory"
+          label="System RAM"
+          value={system ? `${system.ramUsedGb.toFixed(1)} / ${system.ramTotalGb.toFixed(0)} GB` : '—'}
+          sub={system && system.ramTotalGb > 0 ? `${Math.round((system.ramUsedGb / system.ramTotalGb) * 100)}% used` : null}
+        />
+      </div>
 
       <div className="section-head">
         <span className="section-title">Servers</span>
