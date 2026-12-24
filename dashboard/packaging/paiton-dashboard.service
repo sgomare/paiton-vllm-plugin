@@ -1,0 +1,34 @@
+# Paiton dashboard as a systemd system service — install once, forget about it.
+#
+#   sudo cp dashboard/packaging/paiton-dashboard.service /etc/systemd/system/
+#   sudoedit /etc/systemd/system/paiton-dashboard.service   # set User and the paths
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now paiton-dashboard
+#   journalctl -u paiton-dashboard -f                       # live log
+#
+# serve.sh --foreground rebuilds the UI when the sources are newer than dist/ and
+# then runs the host in this process; systemd restarts it if it ever dies. With
+# this service running you can start and stop qwen4 from the dashboard's own UI
+# (it launches models/Qwen4-35B-A3B/run-qwen4-35b.sh for you), or keep using your
+# terminal script — the container is adopted either way.
+
+[Unit]
+Description=Paiton dashboard — web GUI for the Paiton vLLM launchers
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+# Run as the user that owns the checkout: it must be in the docker group and able
+# to read /dev/kfd — the dashboard shells out to docker, amd-smi and the model
+# launchers. Root is not required.
+User=CHANGE-ME
+WorkingDirectory=/path/to/paiton-vllm-plugin/dashboard
+ExecStart=/bin/bash /path/to/paiton-vllm-plugin/dashboard/serve.sh --foreground
+Environment=PAITON_DASHBOARD_BIND=0.0.0.0
+Environment=PAITON_DASHBOARD_PORT=8891
+Restart=on-failure
+RestartSec=2
+Type=exec
+
+[Install]
+WantedBy=multi-user.target

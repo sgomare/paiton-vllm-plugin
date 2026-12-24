@@ -23,6 +23,14 @@ node server/index.mjs
 # → http://127.0.0.1:8891
 ```
 
+Or let [`serve.sh`](serve.sh) do the build-and-start dance for you — it is
+idempotent, so it is safe to call any time:
+
+```sh
+bash dashboard/serve.sh          # build when needed, start when not running
+bash dashboard/serve.sh status   # also: stop · --build · --foreground
+```
+
 For development (Vite dev server on :5188 proxying `/api` to the host):
 
 ```sh
@@ -36,6 +44,43 @@ Environment:
 | `PAITON_DASHBOARD_PORT` | `8891` | port to listen on |
 | `PAITON_DASHBOARD_BIND` | `127.0.0.1` | bind address; keep it local |
 | `PAITON_DASHBOARD_DATA` | `dashboard/.data` | chats and settings live here |
+
+## Run it automatically
+
+The dashboard is a **host process, not part of the vLLM images** — and that is on
+purpose. It supervises the model servers through the docker CLI and docker socket,
+launches the repo's own `run-*.sh` scripts from the checkout, and reads `amd-smi`,
+`/proc` and `/sys` for host telemetry. Inside a model container it would have no
+docker socket (it could not start, stop or adopt servers), no repo (the catalog's
+launchers would not resolve), a container's-eye view of the hardware, and it would
+die together with the very model you use its UI to restart. A dedicated dashboard
+container is possible (docker socket + repo mount + `/dev/kfd`), but that is a
+second container to manage — the opposite of the goal.
+
+Two ways to run it without thinking about it:
+
+**1. systemd service (recommended).** Install once; the dashboard then survives
+reboots, restarts itself if it ever dies, and you can start/stop models from its
+own UI:
+
+```sh
+sudo cp dashboard/packaging/paiton-dashboard.service /etc/systemd/system/
+sudoedit /etc/systemd/system/paiton-dashboard.service   # set User + checkout paths
+sudo systemctl daemon-reload
+sudo systemctl enable --now paiton-dashboard
+```
+
+**2. Alongside a model launcher.** `serve.sh` is idempotent — it builds when the
+sources are newer than `dist/` and does nothing when a dashboard is already
+listening — so one line in any `run-*.sh`/`serve-docker.sh` keeps it up:
+
+```sh
+bash /path/to/paiton-vllm-plugin/dashboard/serve.sh >/dev/null 2>&1 || true
+```
+
+After `git pull`, run `bash dashboard/serve.sh stop && bash dashboard/serve.sh`:
+the pulled sources are newer than the build, so the UI is rebuilt and the host
+restarts with any server-side changes.
 
 ## What it does
 
@@ -79,6 +124,8 @@ Environment:
 ```
 dashboard/
   catalog/paiton-models.json   the model library (data foundation)
+  serve.sh                     idempotent build-and-start launcher (also systemd ExecStart)
+  packaging/                   paiton-dashboard.service — systemd unit template
   server/                      zero-dependency Node host
     index.mjs                  routes, SSE wiring, static serving
     launchers.mjs              start/stop supervisor, external-container adoption
