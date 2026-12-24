@@ -6,6 +6,9 @@
 #   ./launch.sh prepare [--preset turbo8]                                # download and check the weights, then exit
 # PAITON_PORT / PAITON_BIND (0.0.0.0 serves other machines too) / PAITON_DETACH=1 apply to http.
 set -euo pipefail
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)/dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 image="${PAITON_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:minimax-h3-rdna4-v1.2.1@sha256:27e4c745bcf826b8d5ecc01eb61f53d325440a3785e7157e231881980cab2c5d}"
 cache="${PAITON_CACHE:-$HOME/.cache/paiton/minimax-h3-v12}"   # absolute host path for the downloaded weights
 [ -e /dev/kfd ] || { echo "ROCm /dev/kfd is required" >&2; exit 1; }

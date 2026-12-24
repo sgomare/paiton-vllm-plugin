@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Idempotent launcher for the Paiton dashboard host — the "one thing to manage" switch.
 #
-# Builds the web UI when it is missing or older than the sources, then starts the
+# Makes sure Node.js 20+ is available (on Linux it downloads a pinned Node LTS into
+# .data/node when the host has none — no root, no system package manager needed),
+# builds the web UI when it is missing or older than the sources, then starts the
 # dashboard unless one is already listening. Safe to call from any model launcher
-# script, from @reboot, or as a systemd ExecStart (with --foreground).
+# script, from @reboot, or as a systemd ExecStart (with --foreground). The startup
+# scripts under models/ call this automatically, so the dashboard comes up with
+# the first model you start.
 #
 #   bash dashboard/serve.sh               # build if needed, start if not running
 #   bash dashboard/serve.sh --build       # force a frontend rebuild first
@@ -14,7 +18,8 @@
 # Environment (the same names the server reads):
 #   PAITON_DASHBOARD_PORT  listen port          (default 8891)
 #   PAITON_DASHBOARD_BIND  bind address         (default 127.0.0.1; 0.0.0.0 for LAN)
-#   PAITON_DASHBOARD_DATA  pid file, log, chats and settings (default dashboard/.data)
+#   PAITON_DASHBOARD_DATA  pid file, log, bundled Node, chats and settings
+#                          (default dashboard/.data)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +28,7 @@ BIND="${PAITON_DASHBOARD_BIND:-127.0.0.1}"
 DATA="${PAITON_DASHBOARD_DATA:-$HERE/.data}"
 PIDFILE="$DATA/dashboard.pid"
 LOG="$DATA/dashboard.log"
+NODE_VERSION=v24.24.0  # pinned Node LTS used when the host has no Node 20+ of its own
 MODE=ensure
 FORCE_BUILD=0
 
@@ -30,7 +36,8 @@ usage() {
   cat <<'USAGE'
 Usage: bash dashboard/serve.sh [--build] [--foreground] | stop | status
 
-  (no argument)  build the UI when missing/stale, start the dashboard when not running
+  (no argument)  ensure Node 20+, build the UI when missing/stale, start the
+                 dashboard when not running
   --build        force a frontend rebuild first (also rebuilds a running instance's dist)
   --foreground   build if needed, then run the host in this process (systemd, tmux)
   stop           stop the instance serve.sh started (pid file under .data/)
@@ -52,11 +59,26 @@ while (($#)); do
   esac
 done
 
+# Several model launchers may call serve.sh at once; serialize them so two builds
+# or two hosts never race. (flock ships with Linux; macOS simply skips the lock.)
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$DATA"
+  exec 9>"$DATA/serve.lock"
+  flock 9
+fi
+
 # One HTTP health probe of the dashboard API; $1 is the host to ask.
 probe() {
-  node -e 'fetch(`http://${process.argv[1]}:${process.argv[2]}/api/health`, { signal: AbortSignal.timeout(1500) })
-    .then((response) => process.exit(response.ok ? 0 : 1))
-    .catch(() => process.exit(1))' "$1" "$PORT" >/dev/null 2>&1
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fsS -m 2 "http://$1:$PORT/api/health" >/dev/null 2>&1; then return 0; fi
+    return 1
+  fi
+  if node -e 'fetch(`http://${process.argv[1]}:${process.argv[2]}/api/health`, { signal: AbortSignal.timeout(1500) })
+      .then((response) => process.exit(response.ok ? 0 : 1))
+      .catch(() => process.exit(1))' "$1" "$PORT" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
 }
 
 # Is a dashboard listening? One bound to 0.0.0.0 answers on 127.0.0.1 as well;
@@ -89,13 +111,66 @@ needs_build() {
   return 1
 }
 
+# --- Node.js -------------------------------------------------------------------
+# The dashboard host needs Node 20+. A system install that is new enough wins;
+# otherwise fall back to the pinned copy under .data/node, downloading it on
+# Linux when neither exists (user-local: no root, no package manager, no system
+# files touched). Other operating systems are left to install Node themselves.
+
+node_major_ok() {  # $1: path to a node binary; true when it reports a major >= 20
+  local major
+  major="$("$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null)" || return 1
+  [[ $major =~ ^[0-9]+$ ]] && ((major >= 20))
+}
+
+ensure_node() {
+  if command -v node >/dev/null 2>&1 && node_major_ok "$(command -v node)"; then
+    return 0
+  fi
+  if [[ -x $DATA/node/bin/node ]] && node_major_ok "$DATA/node/bin/node"; then
+    export PATH="$DATA/node/bin:$PATH"
+    return 0
+  fi
+  if [[ $(uname -s) != Linux ]]; then
+    echo "serve.sh: Node.js 20+ is required but not installed; the automatic install supports Linux only." >&2
+    echo "  Install Node from your package manager or https://nodejs.org, then run serve.sh again." >&2
+    return 1
+  fi
+  local arch url tgz
+  case $(uname -m) in
+    x86_64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) echo "serve.sh: no automatic Node install for $(uname -m); install Node 20+ manually." >&2; return 1 ;;
+  esac
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    echo "serve.sh: curl or wget is needed to download Node.js." >&2
+    return 1
+  fi
+  url="https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-$arch.tar.gz"
+  tgz="$DATA/node-$NODE_VERSION-linux-$arch.tar.gz"
+  mkdir -p "$DATA"
+  echo "serve.sh: Node.js 20+ not found - downloading Node $NODE_VERSION (one-time, about 50 MB)..." >&2
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 -o "$tgz" "$url"
+  else
+    wget -q -O "$tgz" "$url"
+  fi || { echo "serve.sh: download failed: $url" >&2; return 1; }
+  rm -rf "$DATA/node"
+  mkdir -p "$DATA/node"
+  tar -xzf "$tgz" --strip-components=1 -C "$DATA/node" || { echo "serve.sh: extracting $tgz failed." >&2; return 1; }
+  rm -f "$tgz"
+  export PATH="$DATA/node/bin:$PATH"
+  node_major_ok "$DATA/node/bin/node" || { echo "serve.sh: the downloaded Node does not run on this host." >&2; return 1; }
+  echo "serve.sh: Node $(node -p process.version) ready under $DATA/node." >&2
+}
+
 build() {
   cd "$HERE"
   if [[ ! -d node_modules ]]; then
-    echo "serve.sh: installing dashboard dependencies (npm ci)…" >&2
+    echo "serve.sh: installing dashboard dependencies (npm ci)..." >&2
     npm ci --no-audit --no-fund
   fi
-  echo "serve.sh: building the web UI…" >&2
+  echo "serve.sh: building the web UI..." >&2
   npm run build
 }
 
@@ -104,10 +179,11 @@ export_env() {
 }
 
 start() {
+  ensure_node
   mkdir -p "$DATA"
   if needs_build; then build; fi
   export_env
-  nohup node "$HERE/server/index.mjs" --dist dist >>"$LOG" 2>&1 &
+  nohup node "$HERE/server/index.mjs" --dist "$HERE/dist" >>"$LOG" 2>&1 &
   local pid=$!
   echo "$pid" >"$PIDFILE"
   local attempt
@@ -130,6 +206,7 @@ start() {
 }
 
 foreground() {
+  ensure_node
   if needs_build; then build; fi
   export_env
   cd "$HERE"
@@ -179,6 +256,7 @@ case $MODE in
     pid="$(running_pid)"
     if [[ -n $pid ]] || healthy; then
       if [[ $FORCE_BUILD == 1 ]]; then
+        ensure_node
         build
         echo "rebuilt — the running host serves the new dist/ from disk; reload the browser."
         echo "Server-side changes also need a restart: serve.sh stop && serve.sh"

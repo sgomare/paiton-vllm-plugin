@@ -54,6 +54,9 @@ fi
 compose=(docker compose -f "$package_dir/compose.yaml")
 if [[ "$action" == stop ]]; then "${compose[@]}" down; exit; fi
 if [[ "$action" == logs ]]; then "${compose[@]}" logs --follow; exit; fi
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$package_dir/../../dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 mkdir -p "$PAITON_OUTPUTS"
 services=(paiton stock)
 [[ "$ui" != comfyui ]] || services+=(comfyui)

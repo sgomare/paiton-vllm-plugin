@@ -16,6 +16,9 @@ case "${1:-start}" in
   start) ;;
   *) printf 'Usage: %s [--build|--stop|--logs]\n' "$0"; exit 2 ;;
 esac
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$package_dir/../../dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 "$package_dir/run.sh" download --profile "${PAITON_H3_PRESET:-turbo8}"
 "${compose[@]}" up -d --no-build
 printf 'Open http://127.0.0.1:%s and load a workflow from comfyui/workflows.\n' "${PAITON_H3_PORT:-8190}"

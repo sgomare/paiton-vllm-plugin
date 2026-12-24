@@ -42,8 +42,8 @@ Environment:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PAITON_DASHBOARD_PORT` | `8891` | port to listen on |
-| `PAITON_DASHBOARD_BIND` | `127.0.0.1` | bind address; keep it local |
-| `PAITON_DASHBOARD_DATA` | `dashboard/.data` | chats and settings live here |
+| `PAITON_DASHBOARD_BIND` | `127.0.0.1` | bind address; the model-script hook defaults it to `0.0.0.0` (LAN) |
+| `PAITON_DASHBOARD_DATA` | `dashboard/.data` | chats, settings, pid/log and the bundled Node live here |
 
 ## Run it automatically
 
@@ -57,11 +57,20 @@ die together with the very model you use its UI to restart. A dedicated dashboar
 container is possible (docker socket + repo mount + `/dev/kfd`), but that is a
 second container to manage — the opposite of the goal.
 
-Two ways to run it without thinking about it:
+**Every model startup script starts it for you.** The launchers under `models/`
+(`serve-docker.sh`, `run-*.sh`, `launch.sh`) call `dashboard/serve.sh` before
+starting their container — idempotently, so it is a no-op once a dashboard is up.
+On Linux, when the host has no Node.js 20+, `serve.sh` downloads a pinned Node LTS
+into `dashboard/.data/node` (user-local: no root, no package manager, no system
+files touched; other operating systems are left to install Node themselves).
+Through the hook the dashboard listens on `0.0.0.0:8891` (your LAN); export
+`PAITON_DASHBOARD_BIND=127.0.0.1` to keep it on the host machine only. `--dry-run`,
+`--stop` and `--logs` modes do not start it, and a dashboard failure never blocks a
+model — you only get a one-line warning.
 
-**1. systemd service (recommended).** Install once; the dashboard then survives
-reboots, restarts itself if it ever dies, and you can start/stop models from its
-own UI:
+**systemd service (the most durable option).** The hook ties the dashboard's life
+to your model scripts; a systemd unit decouples it — it survives reboots, restarts
+itself if it ever dies, and you can then start/stop models from its own UI:
 
 ```sh
 sudo cp dashboard/packaging/paiton-dashboard.service /etc/systemd/system/
@@ -70,17 +79,12 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now paiton-dashboard
 ```
 
-**2. Alongside a model launcher.** `serve.sh` is idempotent — it builds when the
-sources are newer than `dist/` and does nothing when a dashboard is already
-listening — so one line in any `run-*.sh`/`serve-docker.sh` keeps it up:
-
-```sh
-bash /path/to/paiton-vllm-plugin/dashboard/serve.sh >/dev/null 2>&1 || true
-```
-
-After `git pull`, run `bash dashboard/serve.sh stop && bash dashboard/serve.sh`:
-the pulled sources are newer than the build, so the UI is rebuilt and the host
-restarts with any server-side changes.
+`serve.sh` stays the manual entry point (`status` · `stop` · `--build` ·
+`--foreground`). After `git pull`, run `bash dashboard/serve.sh stop && bash
+dashboard/serve.sh`: the pulled sources are newer than the build, so the UI is
+rebuilt and the host restarts with any server-side changes. A *running* dashboard
+keeps serving the old `dist/` until then — the hook only rebuilds when it starts
+the host itself.
 
 ## What it does
 

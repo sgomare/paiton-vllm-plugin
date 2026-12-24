@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 image=${PAITON_NEO_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin@sha256:534287969135f581744ae481b578599468b0bf7ac9a4051b0941500e4c18da4d}
 port=${PAITON_NEO_PORT:-8000}
 cache=${PAITON_NEO_CACHE:-paiton-qwen38-neo-cache}

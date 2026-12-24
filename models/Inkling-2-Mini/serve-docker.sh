@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 # --w3 (or PAITON_W3=1) picks the 3-bit image: it downloads its 3-bit experts into the cache at first start, so nothing
 # else is mounted. PAITON_W3X=<folder> (below, your own W3X folder) implies it. PAITON_IMAGE wins over both.
 w3="${PAITON_W3:-0}"

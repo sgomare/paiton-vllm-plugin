@@ -44,5 +44,8 @@ CMD=(docker run --rm "${TTY[@]}" --name "paiton-qwen4-35b-$PORT" --device /dev/k
   -p "$LISTEN:$PORT:8000" -v "$CACHE:/models/cache" "${MOUNTS[@]}" "$IMAGE" "${ARGS[@]}")
 echo "GPU: ${cards[$GPU]}${GPU2:+ + ${cards[$GPU2]}}"
 if ((DRY)); then printf '%q ' "${CMD[@]}"; echo; exit 0; fi  # dry run: print the command, start no container
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 mkdir -p "$CACHE"
 exec "${CMD[@]}"

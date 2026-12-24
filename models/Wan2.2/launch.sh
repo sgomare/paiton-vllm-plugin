@@ -25,6 +25,9 @@ case "${1:-start}" in
   --logs) exec "${compose[@]}" logs --follow ;;
   --build) export PAITON_WAN_BUILD=1 ;;
 esac
+# Keep the Paiton dashboard running alongside this server (idempotent; installs Node.js on Linux if missing).
+PAITON_DASHBOARD_BIND="${PAITON_DASHBOARD_BIND:-0.0.0.0}" bash "$package_dir/../../dashboard/serve.sh" >/dev/null ||
+  echo 'warning: the Paiton dashboard did not start (see dashboard/.data/dashboard.log)' >&2
 source "$package_dir/image.sh"
 prepare_wan_image
 unset PAITON_WAN_BUILD
